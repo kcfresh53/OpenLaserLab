@@ -8,6 +8,8 @@ class UiStore {
   lockAspect: boolean = $state(true);
   /** Dragged objects line up with the bed and each other. */
   snap: boolean = $state(true);
+  /** The card on an empty bed, until the user clicks elsewhere. */
+  startCard: boolean = $state(true);
 }
 
 export const ui: UiStore = new UiStore();

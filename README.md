@@ -38,6 +38,9 @@ this for TypeScript and Svelte. Rust follows it by convention.
 | Files | ⌘N new, ⌘O open, ⌘S save, ⇧⌘S save as, ⌘I import, ⌘E export G-code |
 | Help | `?` lists every shortcut |
 
+On macOS the file, edit and view commands are also in the menu bar, with ⌘1, ⌘2 and ⌘3 for
+Prepare, Preview and Device. Other systems use Ctrl and the buttons in the toolbar.
+
 ## What it does
 
 - Import SVG, DXF and images, or drop them on the window. Add text and shapes in the app.
@@ -47,6 +50,8 @@ this for TypeScript and Svelte. Rust follows it by convention.
 - Material test grid: one square for every speed and power combination, labelled.
 - Preview the toolpath with playback and a time estimate, then export G-code.
 - Run over USB, a Bluetooth serial port or WiFi, including G-code files made elsewhere.
+- WiFi setup: on the Device tab choose WiFi, then **Set up WiFi…**. It connects by USB, sends
+  the network name and password, restarts the engraver and offers the address it reports.
 - Projects are single `.olp` files with images embedded. Unsaved work is offered back after a quit
   or crash.
 

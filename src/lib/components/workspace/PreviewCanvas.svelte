@@ -81,7 +81,7 @@
   {#if ui.view === "preview" && job.preview}
     <PlaybackBar />
   {/if}
-  {#if job.error || job.busy}
+  {#if (job.error && project.objects.length > 0) || job.busy}
     <p class:error={job.error}>{job.error ?? "Generating toolpath…"}</p>
   {/if}
   <ViewControls />

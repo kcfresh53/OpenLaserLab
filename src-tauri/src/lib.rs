@@ -5,6 +5,8 @@ mod geometry;
 mod import;
 mod job;
 mod machine;
+#[cfg(target_os = "macos")]
+mod menu;
 
 use tauri::{Manager, RunEvent};
 
@@ -12,7 +14,10 @@ use crate::device::DeviceManager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder: tauri::Builder<tauri::Wry> = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder: tauri::Builder<tauri::Wry> = builder.menu(menu::build).on_menu_event(menu::handle);
+    builder
         .plugin(tauri_plugin_dialog::init())
         .manage(DeviceManager::default())
         .invoke_handler(tauri::generate_handler![

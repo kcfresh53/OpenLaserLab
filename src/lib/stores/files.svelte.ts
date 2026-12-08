@@ -15,6 +15,7 @@ import { machine } from "./machine.svelte";
 import { notices } from "./notices.svelte";
 import { DEFAULT_OPERATIONS } from "./operations";
 import { project } from "./project.svelte";
+import { ui } from "./ui.svelte";
 
 export function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
@@ -103,6 +104,7 @@ export async function openFromDialog(): Promise<void> {
 export async function newProject(): Promise<void> {
   if (await settleChanges()) {
     project.load([], DEFAULT_OPERATIONS, null);
+    ui.startCard = true;
   }
 }
 

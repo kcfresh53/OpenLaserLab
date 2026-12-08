@@ -74,9 +74,6 @@
   {/if}
   {#if device.connected}
     <button onclick={(): Promise<void> => device.disconnect()}>Disconnect</button>
-    {#if device.kind === "serial"}
-      <button onclick={(): void => dialogs.show({ kind: "wifi" })}>Set up WiFi…</button>
-    {/if}
   {:else}
     <button
       class="primary"
@@ -85,11 +82,14 @@
     >
       {device.connecting ? "Connecting…" : "Connect"}
     </button>
-    {#if device.kind === "network"}
-      <p>To get the engraver onto your network, connect by USB once and use "Set up WiFi".</p>
-    {:else if device.ports.length === 0}
+    {#if device.kind === "serial" && device.ports.length === 0}
       <p>Plug in the engraver and switch it on, then rescan. It may need the WCH CH340 driver.</p>
     {/if}
+  {/if}
+  {#if device.kind === "network" || device.connected}
+    <button class="setup" onclick={(): void => dialogs.show({ kind: "wifi" })}>
+      <Icon name="wifi" /> Set up WiFi…
+    </button>
   {/if}
 
   {#if device.connected}
@@ -135,6 +135,14 @@
   }
   .tabs button {
     flex: 1;
+  }
+  .setup {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    margin-top: 8px;
   }
   dl {
     display: grid;

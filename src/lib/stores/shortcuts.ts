@@ -1,4 +1,5 @@
 import { viewport } from "$lib/canvas/viewport.svelte";
+import { IS_MAC } from "$lib/platform";
 import type { SceneObject } from "$lib/types/project";
 import { dialogs } from "./dialogs.svelte";
 import { newProject, openFromDialog, save } from "./files.svelte";
@@ -24,13 +25,16 @@ const TOOL_KEYS: Readonly<Record<string, Tool>> = {
   s: "scale",
 };
 
-function isTyping(target: EventTarget | null): boolean {
+export function isTyping(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLSelectElement ||
     target instanceof HTMLTextAreaElement ||
     (target instanceof HTMLInputElement && target.type !== "checkbox" && target.type !== "range")
   );
 }
+
+/** Command keys the macOS menu bar handles, so they must not also act here. */
+const MENU_KEYS: readonly string[] = ["n", "o", "s", "i", "e", "z", "d", "a"];
 
 /** Shortcuts that edit the project only work where the project is visible. */
 function editShortcut(event: KeyboardEvent, key: string, command: boolean): boolean {
@@ -115,6 +119,9 @@ export function handleShortcut(event: KeyboardEvent): void {
   const command: boolean = event.metaKey || event.ctrlKey;
   const key: string = event.key.toLowerCase();
 
+  if (IS_MAC && event.metaKey && MENU_KEYS.includes(key)) {
+    return;
+  }
   if (command && fileShortcut(event, key)) {
     event.preventDefault();
     return;

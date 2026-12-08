@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { UnlistenFn } from "@tauri-apps/api/event";
   import { onMount, untrack } from "svelte";
-  import { onCloseRequested, onDeviceEvent, onFilesDropped, setWindowTitle } from "$lib/api/backend";
+  import { onCloseRequested, onDeviceEvent, onFilesDropped, onMenu, setWindowTitle } from "$lib/api/backend";
   import ConnectionPanel from "$lib/components/device/ConnectionPanel.svelte";
   import ConsolePanel from "$lib/components/device/ConsolePanel.svelte";
   import MotionPanel from "$lib/components/device/MotionPanel.svelte";
@@ -22,6 +22,7 @@
   import { offerRecovery, projectName, settleChanges, updateRecovery } from "$lib/stores/files.svelte";
   import { importPaths } from "$lib/stores/importer";
   import { machine } from "$lib/stores/machine.svelte";
+  import { handleMenu } from "$lib/stores/menu";
   import { notices } from "$lib/stores/notices.svelte";
   import { project } from "$lib/stores/project.svelte";
   import { handleShortcut } from "$lib/stores/shortcuts";
@@ -88,6 +89,7 @@
       })
       .catch(report);
     onCloseRequested(mayClose).then(keep).catch(report);
+    onMenu(handleMenu).then(keep).catch(report);
     onFilesDropped((paths: string[]): void => void importPaths(paths))
       .then(keep)
       .catch(report);
@@ -140,7 +142,7 @@
   }
   .columns {
     display: grid;
-    grid-template-columns: 230px minmax(0, 1fr) 280px;
+    grid-template-columns: 248px minmax(0, 1fr) 292px;
     min-height: 0;
   }
   aside {

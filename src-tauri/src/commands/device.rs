@@ -61,7 +61,8 @@ pub async fn device_connect_network(
     device.connect_network(&host, forward(app))
 }
 
-/// Joins the machine to a WiFi network, using the commands CutLabX sends.
+/// Joins the machine to a WiFi network, using the commands CutLabX sends, then
+/// restarts it: Grbl_ESP32 only applies radio settings at start-up.
 #[tauri::command]
 pub fn device_setup_wifi(
     device: State<'_, DeviceManager>,
@@ -78,7 +79,7 @@ pub fn device_setup_wifi(
         format!("$Sta/SSID={ssid}"),
         format!("$Sta/Password={password}"),
         "$Radio/Mode=STA".into(),
-        "$I".into(),
+        "$System/Control=RESTART".into(),
     ]))
 }
 

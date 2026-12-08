@@ -56,6 +56,10 @@ class DeviceStore {
   portPath: string = $state("");
   kind: ConnectionKind = $state("serial");
   host: string = $state("");
+  /** Address the board reported after joining a network. */
+  wifiAddress: string | null = $state(null);
+  /** Why joining a network failed, as far as the board said. */
+  wifiProblem: string | null = $state(null);
   connected: boolean = $state(false);
   connecting: boolean = $state(false);
   status: string = $state("");
@@ -114,8 +118,33 @@ class DeviceStore {
     this.connecting = false;
   }
 
-  setupWifi(ssid: string, password: string): Promise<void> {
-    return this.attempt((): Promise<void> => setupDeviceWifi(ssid, password));
+  async setupWifi(ssid: string, password: string): Promise<boolean> {
+    this.wifiAddress = null;
+    this.wifiProblem = null;
+    let sent: boolean = false;
+    await this.attempt(async (): Promise<void> => {
+      await setupDeviceWifi(ssid, password);
+      sent = true;
+    });
+    return sent;
+  }
+
+  /** Reads WiFi news out of the board's messages. */
+  private watchWifi(text: string): void {
+    // "[MSG:Connected with 10.0.0.5]" at start-up, or "...:IP=10.0.0.5:..." in $I.
+    const address: string | undefined = /(?:Connected with |Status=Connected:IP=)(\d{1,3}(?:\.\d{1,3}){3})/.exec(
+      text,
+    )?.[1];
+    if (address && address !== "0.0.0.0") {
+      this.wifiAddress = address;
+      this.wifiProblem = null;
+      this.host = address;
+      this.remember();
+    } else if (/Cannot connect to|No SSID|Connection failed/.test(text)) {
+      this.wifiProblem = "The engraver could not join that network. Check the name and password.";
+    } else if (text.startsWith("error:")) {
+      this.wifiProblem = `The engraver rejected a setting (${text}).`;
+    }
   }
 
   runFile(path: string): Promise<void> {
@@ -192,11 +221,8 @@ class DeviceStore {
         }
         break;
       case "log": {
-        // The board reports its address after joining a network.
-        const address: string | undefined = /\bIP=(\d{1,3}(?:\.\d{1,3}){3})\b/.exec(event.text)?.[1];
-        if (address && address !== "0.0.0.0" && this.kind === "serial") {
-          this.host = address;
-          this.remember();
+        if (!event.outgoing) {
+          this.watchWifi(event.text);
         }
         this.nextLogId += 1;
         this.log = [

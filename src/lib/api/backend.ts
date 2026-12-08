@@ -162,3 +162,7 @@ export function connectNetworkDevice(host: string): Promise<void> {
 export function setupDeviceWifi(ssid: string, password: string): Promise<void> {
   return invoke<void>("device_setup_wifi", { ssid, password });
 }
+
+export function onMenu(handler: (id: string) => void): Promise<UnlistenFn> {
+  return listen<string>("menu", (event: Event<string>): void => handler(event.payload));
+}

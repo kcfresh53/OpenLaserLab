@@ -20,6 +20,7 @@
     "@tauri-apps/plugin-dialog": "^2.9.0"
   },
   "devDependencies": {
+    "@material-symbols/svg-400": "^0.50.0",
     "@sveltejs/adapter-static": "^3.0.10",
     "@sveltejs/kit": "^2.65.1",
     "@sveltejs/vite-plugin-svelte": "^7.1.2",

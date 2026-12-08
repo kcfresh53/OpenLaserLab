@@ -4,6 +4,7 @@
   import { device, type JobProgress } from "$lib/stores/device.svelte";
   import { dialogs } from "$lib/stores/dialogs.svelte";
   import { job } from "$lib/stores/job.svelte";
+  import { project } from "$lib/stores/project.svelte";
 
   const POINTER_PERCENT: number = 1;
 
@@ -75,7 +76,7 @@
     <progress value={progress.done} max={progress.total}></progress>
     <p>{progress.state} · {progress.done} / {progress.total} lines {progress.message ?? ""}</p>
   {/if}
-  {#if job.error}<p class="error">{job.error}</p>{/if}
+  {#if job.error && project.objects.length > 0}<p class="error">{job.error}</p>{/if}
 </Panel>
 
 <style>

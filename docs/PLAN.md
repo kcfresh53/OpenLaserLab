@@ -86,7 +86,7 @@ Units are millimetres with Y up (machine convention) everywhere. Only the canvas
 Not planned unless wanted: rotary attachment, camera, AI and cloud features, `.cutlabx` files.
 
 Untried on hardware: everything WiFi (tested only against pretend boards on this computer),
-Bluetooth, and the WiFi setup commands (`$Sta/SSID=`, `$Sta/Password=`, `$Radio/Mode=STA`).
+Bluetooth, and the WiFi setup commands (`$Sta/SSID=`, `$Sta/Password=`, `$Radio/Mode=STA`, `$System/Control=RESTART`) and reading the address from the restart messages.
 
 ## Safety rules, as implemented
 

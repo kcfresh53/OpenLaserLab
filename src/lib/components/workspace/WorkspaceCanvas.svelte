@@ -320,7 +320,7 @@
       viewport.cursor = null;
     }}
   ></canvas>
-  {#if project.objects.length === 0}
+  {#if project.objects.length === 0 && ui.startCard}
     <EmptyState />
   {/if}
   <ToolStrip />
