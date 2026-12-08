@@ -1,12 +1,15 @@
+mod dxf;
 pub mod raster;
 mod svg;
+pub mod text;
+pub mod trace;
 
 use std::path::Path;
 
 use serde::Serialize;
 
 use crate::error::AppError;
-use crate::geometry::Polyline;
+use crate::geometry::{Bounds, Point, Polyline};
 
 #[derive(Debug, Serialize)]
 #[serde(
@@ -45,9 +48,55 @@ pub fn import_path(path: &Path) -> Result<ImportedObject, AppError> {
 
     match extension.as_str() {
         "svg" => svg::import(path),
+        "dxf" => self::dxf::import(path),
         "png" | "jpg" | "jpeg" | "bmp" | "gif" | "webp" => raster::import(path),
         _ => Err(AppError::Unsupported(extension)),
     }
+}
+
+/// Recentres outlines on (0, 0) and wraps them as an object.
+fn centered_object(
+    name: String,
+    source_path: String,
+    polylines: Vec<Polyline>,
+    warnings: Vec<String>,
+) -> Result<ImportedObject, AppError> {
+    let bounds: Bounds = Bounds::of(&polylines).ok_or(AppError::Empty)?;
+    let center: Point = bounds.center();
+    let centered: Vec<Polyline> = polylines
+        .into_iter()
+        .map(|line: Polyline| Polyline {
+            points: line
+                .points
+                .iter()
+                .map(|point: &Point| [point[0] - center[0], point[1] - center[1]])
+                .collect(),
+            closed: line.closed,
+        })
+        .collect();
+    Ok(ImportedObject {
+        name,
+        source_path,
+        width_mm: bounds.width(),
+        height_mm: bounds.height(),
+        geometry: ImportedGeometry::Vector {
+            polylines: centered,
+        },
+        warnings,
+    })
+}
+
+fn vector_object(
+    path: &Path,
+    polylines: Vec<Polyline>,
+    warnings: Vec<String>,
+) -> Result<ImportedObject, AppError> {
+    centered_object(
+        file_name(path),
+        path.to_string_lossy().into_owned(),
+        polylines,
+        warnings,
+    )
 }
 
 fn file_name(path: &Path) -> String {

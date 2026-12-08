@@ -1,12 +1,21 @@
 <script lang="ts">
+  import { pickGcodeFile } from "$lib/api/backend";
   import Panel from "$lib/components/ui/Panel.svelte";
   import { device, type JobProgress } from "$lib/stores/device.svelte";
+  import { dialogs } from "$lib/stores/dialogs.svelte";
   import { job } from "$lib/stores/job.svelte";
 
   const POINTER_PERCENT: number = 1;
 
   let confirming: boolean = $state(false);
   const ready: boolean = $derived(device.connected && !device.jobActive && job.preview !== null);
+
+  async function chooseFile(): Promise<void> {
+    const path: string | null = await pickGcodeFile();
+    if (path) {
+      dialogs.show({ kind: "gcode", path });
+    }
+  }
 
   function start(): void {
     confirming = false;
@@ -34,7 +43,7 @@
       {#if !device.homed}<br /><strong>The machine has not been homed since connecting.</strong>{/if}
     </p>
     <div class="row">
-      <button class="go" onclick={start}>Start burning</button>
+      <button class="primary" onclick={start}>Start burning</button>
       <button
         onclick={(): void => {
           confirming = false;
@@ -44,7 +53,7 @@
   {:else}
     <div class="row">
       <button
-        class="go"
+        class="primary"
         disabled={!ready}
         onclick={(): void => {
           confirming = true;
@@ -58,6 +67,8 @@
       <button disabled={!device.connected} onclick={(): Promise<void> => device.act("stop")}>Stop</button>
     </div>
   {/if}
+
+  <button disabled={!device.connected || device.jobActive} onclick={chooseFile}>Run a G-code file…</button>
 
   {#if device.progress}
     {@const progress: JobProgress = device.progress}
@@ -76,14 +87,9 @@
   .row button {
     flex: 1;
   }
-  .go:not(:disabled) {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #06231f;
-    font-weight: 600;
-  }
   progress {
     width: 100%;
+    margin-top: 8px;
     accent-color: var(--accent);
   }
   p {

@@ -3,7 +3,7 @@
   import { device } from "$lib/stores/device.svelte";
 
   let line: string = $state("");
-  let output: HTMLDivElement;
+  let output: HTMLDivElement | undefined = $state();
 
   function submit(event: SubmitEvent): void {
     event.preventDefault();
@@ -16,7 +16,9 @@
   // Keep the newest line in view.
   $effect((): void => {
     void device.log;
-    output.scrollTop = output.scrollHeight;
+    if (output) {
+      output.scrollTop = output.scrollHeight;
+    }
   });
 </script>
 
@@ -43,7 +45,7 @@
     padding: 6px;
     font-family: ui-monospace, monospace;
     font-size: 11px;
-    background: #1b1e21;
+    background: var(--canvas);
     border-radius: 4px;
     user-select: text;
     -webkit-user-select: text;
@@ -55,9 +57,5 @@
     box-sizing: border-box;
     width: 100%;
     margin-top: 6px;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    padding: 4px 8px;
   }
 </style>

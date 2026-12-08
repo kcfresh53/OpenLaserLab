@@ -1,33 +1,36 @@
 //! Raster engraving: resample the bitmap onto bed-aligned scanlines, then emit runs.
 
-use std::path::Path;
-
 use image::imageops::FilterType;
 use image::{DynamicImage, RgbaImage};
 
-use super::{ImageMode, JobObject, JobOperation, JobProfile, Toolpath, power_value};
+use super::{
+    ImageMode, JobGeometry, JobObject, JobOperation, JobProfile, Toolpath, power_value, scan_line,
+};
 use crate::error::AppError;
 use crate::geometry::Point;
 use crate::import::raster;
 
 const MIN_LINE_INTERVAL_MM: f64 = 0.05;
-/// Blank stretches longer than this are crossed with a rapid move.
-const RAPID_GAP_MM: f64 = 5.0;
 const MID_GRAY: f32 = 0.5;
 
-/// A bed-aligned grid of darkness values, 0 (no burn) to 1 (full burn).
+/// A grid of darkness values, 0 (no burn) to 1 (full burn), whose rows run along
+/// the scan direction.
 struct Grid {
     columns: usize,
     rows: usize,
     cells: Vec<f32>,
+    /// Lower corner in scan coordinates (the bed rotated by `-angle`).
     min: Point,
     pitch: f64,
+    sin: f64,
+    cos: f64,
 }
 
 pub fn engrave(
     path: &mut Toolpath,
     object: &JobObject,
     operation: &JobOperation,
+    power_percent: f64,
     profile: &JobProfile,
 ) -> Result<(), AppError> {
     let pitch: f64 = operation.line_interval_mm;
@@ -44,8 +47,11 @@ pub fn engrave(
             "part of the job is outside the work area",
         )));
     }
-    let image: DynamicImage = raster::load(Path::new(&object.source_path))?;
-    let mut grid: Grid = sample(&image, object, pitch, operation.invert);
+    let JobGeometry::Raster { data_url } = &object.geometry else {
+        return Ok(());
+    };
+    let image: DynamicImage = raster::decode_data_url(data_url)?;
+    let mut grid: Grid = sample(&image, object, operation);
     match operation.image_mode {
         ImageMode::Threshold => {
             for cell in &mut grid.cells {
@@ -55,16 +61,12 @@ pub fn engrave(
         ImageMode::Dither => dither(&mut grid),
         ImageMode::Grayscale => {}
     }
-    scan(
-        path,
-        &grid,
-        operation.power_percent,
-        profile.max_spindle_value,
-    );
+    scan(path, &grid, operation, power_percent, profile);
     Ok(())
 }
 
-fn sample(image: &DynamicImage, object: &JobObject, pitch: f64, invert: bool) -> Grid {
+fn sample(image: &DynamicImage, object: &JobObject, operation: &JobOperation) -> Grid {
+    let pitch: f64 = operation.line_interval_mm;
     // Scale to the engraving resolution first, which averages instead of aliasing.
     let target_width: u32 = (object.width_mm / pitch).round().max(1.0) as u32;
     let target_height: u32 = (object.height_mm / pitch).round().max(1.0) as u32;
@@ -73,9 +75,18 @@ fn sample(image: &DynamicImage, object: &JobObject, pitch: f64, invert: bool) ->
         .into_rgba8();
 
     let (sin, cos): (f64, f64) = object.rotation_deg.to_radians().sin_cos();
-    let half_width: f64 = (object.width_mm * cos.abs() + object.height_mm * sin.abs()) / 2.0;
-    let half_height: f64 = (object.width_mm * sin.abs() + object.height_mm * cos.abs()) / 2.0;
-    let min: Point = [object.x - half_width, object.y - half_height];
+    let (scan_sin, scan_cos): (f64, f64) = operation.scan_angle_deg.to_radians().sin_cos();
+    // The object as seen from the scan direction.
+    let relative: f64 = (object.rotation_deg - operation.scan_angle_deg).to_radians();
+    let half_width: f64 =
+        (object.width_mm * relative.cos().abs() + object.height_mm * relative.sin().abs()) / 2.0;
+    let half_height: f64 =
+        (object.width_mm * relative.sin().abs() + object.height_mm * relative.cos().abs()) / 2.0;
+    let center: Point = [
+        object.x * scan_cos + object.y * scan_sin,
+        -object.x * scan_sin + object.y * scan_cos,
+    ];
+    let min: Point = [center[0] - half_width, center[1] - half_height];
     // The small subtraction stops rounding noise from adding an extra column.
     let columns: usize = (2.0 * half_width / pitch - 1e-6).ceil().max(1.0) as usize;
     let rows: usize = (2.0 * half_height / pitch - 1e-6).ceil().max(1.0) as usize;
@@ -83,18 +94,22 @@ fn sample(image: &DynamicImage, object: &JobObject, pitch: f64, invert: bool) ->
 
     for row in 0..rows {
         for column in 0..columns {
-            let dx: f64 = min[0] + (column as f64 + 0.5) * pitch - object.x;
-            let dy: f64 = min[1] + (row as f64 + 0.5) * pitch - object.y;
+            let along: f64 = min[0] + (column as f64 + 0.5) * pitch;
+            let across: f64 = min[1] + (row as f64 + 0.5) * pitch;
+            let dx: f64 = along * scan_cos - across * scan_sin - object.x;
+            let dy: f64 = along * scan_sin + across * scan_cos - object.y;
             // Undo the rotation to find the source pixel.
             let u: f64 = (dx * cos + dy * sin) / object.width_mm + 0.5;
             let v: f64 = 0.5 - (-dx * sin + dy * cos) / object.height_mm;
             if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
                 continue;
             }
+            let u: f64 = if object.mirror_x { 1.0 - u } else { u };
+            let v: f64 = if object.mirror_y { 1.0 - v } else { v };
             let pixel: [u8; 4] = source
                 .get_pixel(
-                    (u * f64::from(target_width)) as u32,
-                    (v * f64::from(target_height)) as u32,
+                    ((u * f64::from(target_width)) as u32).min(target_width - 1),
+                    ((v * f64::from(target_height)) as u32).min(target_height - 1),
                 )
                 .0;
             let luma: f32 = (0.299 * f32::from(pixel[0])
@@ -102,7 +117,7 @@ fn sample(image: &DynamicImage, object: &JobObject, pitch: f64, invert: bool) ->
                 + 0.114 * f32::from(pixel[2]))
                 / 255.0;
             let alpha: f32 = f32::from(pixel[3]) / 255.0;
-            let darkness: f32 = if invert { luma } else { 1.0 - luma };
+            let darkness: f32 = if operation.invert { luma } else { 1.0 - luma };
             // Transparent areas are never burned, inverted or not.
             cells[row * columns + column] = darkness * alpha;
         }
@@ -113,6 +128,8 @@ fn sample(image: &DynamicImage, object: &JobObject, pitch: f64, invert: bool) ->
         cells,
         min,
         pitch,
+        sin: scan_sin,
+        cos: scan_cos,
     }
 }
 
@@ -142,7 +159,13 @@ fn dither(grid: &mut Grid) {
     }
 }
 
-fn scan(path: &mut Toolpath, grid: &Grid, power_percent: f64, max_spindle_value: u32) {
+fn scan(
+    path: &mut Toolpath,
+    grid: &Grid,
+    operation: &JobOperation,
+    power_percent: f64,
+    profile: &JobProfile,
+) {
     let mut reverse: bool = false;
     for row in 0..grid.rows {
         let cells: &[f32] = &grid.cells[row * grid.columns..(row + 1) * grid.columns];
@@ -151,7 +174,7 @@ fn scan(path: &mut Toolpath, grid: &Grid, power_percent: f64, max_spindle_value:
         for (column, cell) in cells.iter().enumerate() {
             let power: u32 = power_value(
                 power_percent * f64::from(cell.clamp(0.0, 1.0)),
-                max_spindle_value,
+                profile.max_spindle_value,
             );
             if power == 0 {
                 continue;
@@ -167,21 +190,25 @@ fn scan(path: &mut Toolpath, grid: &Grid, power_percent: f64, max_spindle_value:
         if reverse {
             runs.reverse();
         }
-        let y: f64 = grid.min[1] + (row as f64 + 0.5) * grid.pitch;
-        let x_of = |column: usize| -> f64 { grid.min[0] + column as f64 * grid.pitch };
-        for (index, (first, end, power)) in runs.into_iter().enumerate() {
-            let (from, to): (f64, f64) = if reverse {
-                (x_of(end), x_of(first))
-            } else {
-                (x_of(first), x_of(end))
-            };
-            if index == 0 || (from - path.position()[0]).abs() > RAPID_GAP_MM {
-                path.travel_to([from, y]);
-            } else {
-                path.feed_to([from, y], 0);
-            }
-            path.feed_to([to, y], power);
-        }
-        reverse = !reverse;
+        let across: f64 = grid.min[1] + (row as f64 + 0.5) * grid.pitch;
+        let point = |column: usize| -> Point {
+            let along: f64 = grid.min[0] + column as f64 * grid.pitch;
+            [
+                along * grid.cos - across * grid.sin,
+                along * grid.sin + across * grid.cos,
+            ]
+        };
+        let spans: Vec<(Point, Point, u32)> = runs
+            .into_iter()
+            .map(|(first, end, power)| {
+                if reverse {
+                    (point(end), point(first), power)
+                } else {
+                    (point(first), point(end), power)
+                }
+            })
+            .collect();
+        scan_line(path, &spans, operation.overscan_mm, profile);
+        reverse = operation.bidirectional && !reverse;
     }
 }

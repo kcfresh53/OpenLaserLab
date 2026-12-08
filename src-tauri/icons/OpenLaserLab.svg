@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>OpenLaserLab</title>
+  <rect x="52" y="52" width="920" height="920" rx="212" fill="#193877"/>
+  <path fill="#D7F4FF" d="M398 234h228a20 20 0 0 1 20 20v74a20 20 0 0 1-20 20h-19v30a20 20 0 0 1-6 14l-50 50a20 20 0 0 1-14 6h-50a20 20 0 0 1-14-6l-50-50a20 20 0 0 1-6-14v-30h-19a20 20 0 0 1-20-20v-74a20 20 0 0 1 20-20Z"/>
+  <g fill="none" stroke="#D7F4FF" stroke-width="32" stroke-linecap="round">
+    <path d="M512 496v156M372 577l73 72m207-72-73 72"/>
+    <path d="M295 733h434" stroke-width="38"/>
+  </g>
+</svg>

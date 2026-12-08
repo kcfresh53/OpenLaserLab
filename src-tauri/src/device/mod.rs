@@ -1,5 +1,6 @@
 //! USB serial connection to a GRBL controller.
 
+pub mod network;
 mod protocol;
 pub mod session;
 mod streamer;
@@ -14,9 +15,11 @@ use serde::Serialize;
 use serialport::{SerialPort, SerialPortType};
 
 use crate::error::AppError;
-use session::{Command, DeviceEvent};
+use session::{Command, DeviceEvent, Transport};
 
 const READ_TIMEOUT: Duration = Duration::from_millis(10);
+/// Long enough to cover a homing cycle, during which some boards stay quiet.
+const NETWORK_SILENCE_LIMIT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,7 +44,7 @@ pub fn list_ports() -> Result<Vec<PortInfo>, AppError> {
                     usb.product.unwrap_or_else(|| "USB serial".into()),
                     Some(usb.vid),
                 ),
-                _ => ("Serial port".into(), None),
+                _ => ("Bluetooth or other serial".into(), None),
             };
             PortInfo {
                 path: port.port_name,
@@ -75,7 +78,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl DeviceManager {
-    pub fn connect(
+    /// USB, and Bluetooth devices that macOS exposes as a serial port.
+    pub fn connect_serial(
         &self,
         path: &str,
         baud_rate: u32,
@@ -85,11 +89,33 @@ impl DeviceManager {
         let port: Box<dyn SerialPort> = serialport::new(path, baud_rate)
             .timeout(READ_TIMEOUT)
             .open()?;
+        self.start(port, None, emit);
+        Ok(())
+    }
+
+    pub fn connect_network(
+        &self,
+        host: &str,
+        emit: impl Fn(DeviceEvent) + Send + 'static,
+    ) -> Result<(), AppError> {
+        self.disconnect();
+        let link: network::NetworkLink =
+            network::connect(host, network::TELNET_PORT, network::HTTP_PORT)?;
+        self.start(link, Some(NETWORK_SILENCE_LIMIT), emit);
+        Ok(())
+    }
+
+    fn start(
+        &self,
+        port: impl Transport + 'static,
+        silence_limit: Option<Duration>,
+        emit: impl Fn(DeviceEvent) + Send + 'static,
+    ) {
         let (commands, receiver) = channel();
         let settings: Settings = self.settings.clone();
         lock(&settings).clear();
         let thread: JoinHandle<()> = thread::spawn(move || {
-            session::run(port, receiver, move |event| {
+            session::run(port, receiver, silence_limit, move |event| {
                 if let DeviceEvent::Setting { id, value } = &event {
                     lock(&settings).insert(*id, *value);
                 }
@@ -97,7 +123,6 @@ impl DeviceManager {
             });
         });
         *lock(&self.connection) = Some(Connection { commands, thread });
-        Ok(())
     }
 
     /// Blocks until the thread has stopped any running job and closed the port.

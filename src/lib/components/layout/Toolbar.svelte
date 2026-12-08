@@ -1,5 +1,8 @@
 <script lang="ts">
+  import Icon from "$lib/components/ui/Icon.svelte";
   import { device } from "$lib/stores/device.svelte";
+  import { dialogs } from "$lib/stores/dialogs.svelte";
+  import { newProject, openFromDialog, projectName, save } from "$lib/stores/files.svelte";
   import { importFromDialog } from "$lib/stores/importer";
   import { job } from "$lib/stores/job.svelte";
   import { machine } from "$lib/stores/machine.svelte";
@@ -20,11 +23,18 @@
 </script>
 
 <header>
-  <strong>OpenLaserLab</strong>
+  <div class="left">
+    <button class="icon" title="New project (⌘N)" aria-label="New project" onclick={newProject}><Icon name="new" size={18} /></button>
+    <button class="icon" title="Open project (⌘O)" aria-label="Open project" onclick={openFromDialog}><Icon name="open" size={18} /></button>
+    <button class="icon" title="Save (⌘S)" aria-label="Save" onclick={(): Promise<boolean> => save()}><Icon name="save" size={18} /></button>
+    <span class="name" title={project.filePath ?? "Not saved yet"}>
+      {projectName()}{#if project.dirty}<span class="dot" title="Unsaved changes">●</span>{/if}
+    </span>
+  </div>
   <nav>
     {#each tabs as tab (tab.view)}
       <button
-        class:active={ui.view === tab.view}
+        class:primary={ui.view === tab.view}
         title={tab.hint}
         onclick={(): void => {
           ui.view = tab.view;
@@ -32,15 +42,20 @@
       >
     {/each}
   </nav>
-  <div>
+  <div class="right">
     {#if device.connected}
       <button class="stop" onclick={(): Promise<void> => device.act("stop")} title="Stop the machine now">
-        ■ STOP
+        <Icon name="stop" /> STOP
       </button>
     {/if}
-    <button onclick={importFromDialog} disabled={!machine.profile} title="Import SVG or image (⌘O)">Import</button>
+    <button onclick={importFromDialog} disabled={!machine.profile} title="Import SVG, DXF or image (⌘I)">
+      <Icon name="import" /> Import
+    </button>
     <button onclick={(): Promise<void> => job.export()} disabled={project.objects.length === 0} title="Save G-code (⌘E)">
-      Export G-code
+      <Icon name="export" /> G-code
+    </button>
+    <button class="icon" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onclick={(): void => dialogs.show({ kind: "shortcuts" })}>
+      <Icon name="help" size={18} />
     </button>
   </div>
 </header>
@@ -49,28 +64,43 @@
   header {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
+    gap: 12px;
     align-items: center;
-    padding: 0 12px;
-    height: 44px;
+    padding: 0 10px;
+    height: 46px;
     background: var(--surface-2);
     border-bottom: 1px solid var(--border);
   }
-  nav,
-  div {
+  div,
+  nav {
     display: flex;
     gap: 4px;
+    align-items: center;
+    min-width: 0;
   }
-  div {
+  .right {
     justify-self: end;
+  }
+  .right button:not(.icon) {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .name {
+    margin-left: 8px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 600;
+  }
+  .dot {
+    margin-left: 6px;
+    font-size: 9px;
+    color: var(--accent);
   }
   nav button {
     min-width: 92px;
-  }
-  nav button.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: #06231f;
-    font-weight: 600;
   }
   .stop {
     background: #c62828;

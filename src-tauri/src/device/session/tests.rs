@@ -81,7 +81,7 @@ fn start(port: FakePort) -> (Sender<Command>, Events, JoinHandle<()>) {
     let events: Events = Events::default();
     let sink: Events = events.clone();
     let handle: JoinHandle<()> = thread::spawn(move || {
-        run(port, receiver, move |event| {
+        run(port, receiver, None, move |event| {
             sink.lock().expect("lock").push(event)
         });
     });

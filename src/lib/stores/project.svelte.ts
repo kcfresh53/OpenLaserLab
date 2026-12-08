@@ -1,3 +1,4 @@
+import { objectExtent, selectionFrame, unionExtent, type Extent, type Frame } from "$lib/canvas/transforms";
 import type { ImportedObject } from "$lib/types/geometry";
 import type { MachineProfile } from "$lib/types/machine";
 import type { Operation, SceneObject } from "$lib/types/project";
@@ -8,6 +9,28 @@ const DUPLICATE_OFFSET_MM: number = 3;
 const HISTORY_LIMIT: number = 100;
 
 export type ObjectPatch = Partial<Omit<SceneObject, "id">>;
+export type AlignEdge = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
+
+type NewObject = Pick<
+  SceneObject,
+  "name" | "x" | "y" | "widthMm" | "heightMm" | "baseWidthMm" | "baseHeightMm" | "operationId" | "geometry"
+> &
+  Partial<SceneObject>;
+
+/** Fills in the fields a fresh object starts with. */
+export function newObject(values: NewObject): SceneObject {
+  return {
+    id: crypto.randomUUID(),
+    sourcePath: "",
+    rotationDeg: 0,
+    mirrorX: false,
+    mirrorY: false,
+    settingsOverride: null,
+    text: null,
+    visible: true,
+    ...values,
+  };
+}
 
 interface Snapshot {
   readonly objects: readonly SceneObject[];
@@ -23,6 +46,11 @@ class ProjectStore {
   selectedIds: readonly string[] = $state.raw([]);
   selectedOperationId: string = $state("line");
 
+  /** Where the project was last saved or opened from. */
+  filePath: string | null = $state(null);
+  private savedObjects: readonly SceneObject[] = $state.raw(this.objects);
+  private savedOperations: readonly Operation[] = $state.raw(this.operations);
+
   private past: readonly Snapshot[] = $state.raw([]);
   private future: readonly Snapshot[] = $state.raw([]);
   private clipboard: readonly SceneObject[] = [];
@@ -35,6 +63,9 @@ class ProjectStore {
     this.operations.find((operation: Operation): boolean => operation.id === this.selectedOperationId) ??
       this.operations[0],
   );
+
+  // State is immutable, so undoing back to the saved version compares equal.
+  dirty: boolean = $derived(this.objects !== this.savedObjects || this.operations !== this.savedOperations);
 
   canUndo: boolean = $derived(this.past.length > 0);
   canRedo: boolean = $derived(this.future.length > 0);
@@ -77,6 +108,28 @@ class ProjectStore {
     }
   }
 
+  /** Replaces everything, as when opening or starting a project. */
+  load(objects: readonly SceneObject[], operations: readonly Operation[], filePath: string | null): void {
+    this.objects = objects;
+    this.operations = operations;
+    this.selectedIds = [];
+    this.selectedOperationId = "line";
+    this.past = [];
+    this.future = [];
+    this.filePath = filePath;
+    this.markSaved(objects, operations);
+  }
+
+  markSaved(objects: readonly SceneObject[], operations: readonly Operation[]): void {
+    this.savedObjects = objects;
+    this.savedOperations = operations;
+  }
+
+  /** Marks the project as having changes that exist nowhere on disk. */
+  markUnsaved(): void {
+    this.markSaved([], []);
+  }
+
   /** Places an import at the bed centre. Vectors keep their real size. */
   addImported(imported: ImportedObject, profile: MachineProfile): void {
     const isRaster: boolean = imported.geometry.kind === "raster";
@@ -89,8 +142,7 @@ class ProjectStore {
         )
       : 1;
     this.add([
-      {
-        id: crypto.randomUUID(),
+      newObject({
         name: imported.name,
         sourcePath: imported.sourcePath,
         x: profile.bedWidthMm / 2,
@@ -99,15 +151,13 @@ class ProjectStore {
         heightMm: imported.heightMm * scale,
         baseWidthMm: imported.widthMm,
         baseHeightMm: imported.heightMm,
-        rotationDeg: 0,
         operationId: isRaster ? "image" : "line",
-        visible: true,
         geometry: imported.geometry,
-      },
+      }),
     ]);
   }
 
-  private add(objects: readonly SceneObject[]): void {
+  add(objects: readonly SceneObject[]): void {
     this.checkpoint();
     this.objects = [...this.objects, ...objects];
     this.select(objects.map((object: SceneObject): string => object.id));
@@ -167,6 +217,50 @@ class ProjectStore {
     this.checkpoint();
     this.objects = this.objects.filter((object: SceneObject): boolean => !ids.includes(object.id));
     this.selectedIds = this.selectedIds.filter((id: string): boolean => !ids.includes(id));
+  }
+
+  /** Mirrors the selection as a group: `x` flips left and right. */
+  mirror(axis: "x" | "y"): void {
+    const frame: Frame | null = selectionFrame(this.selected);
+    if (!frame) {
+      return;
+    }
+    this.updateSelected(
+      (object: SceneObject): ObjectPatch => ({
+        ...(axis === "x"
+          ? { x: 2 * frame.x - object.x, mirrorX: !object.mirrorX }
+          : { y: 2 * frame.y - object.y, mirrorY: !object.mirrorY }),
+        rotationDeg: (360 - object.rotationDeg) % 360,
+      }),
+    );
+  }
+
+  /** Aligns objects to each other, or a single object to the bed. */
+  align(edge: AlignEdge, profile: MachineProfile): void {
+    if (this.selected.length === 0) {
+      return;
+    }
+    const target: Extent =
+      this.selected.length === 1
+        ? { minX: 0, minY: 0, maxX: profile.bedWidthMm, maxY: profile.bedHeightMm }
+        : unionExtent(this.selected);
+    this.updateSelected((object: SceneObject): ObjectPatch => {
+      const own: Extent = objectExtent(object);
+      switch (edge) {
+        case "left":
+          return { x: object.x + target.minX - own.minX };
+        case "right":
+          return { x: object.x + target.maxX - own.maxX };
+        case "centerX":
+          return { x: (target.minX + target.maxX) / 2 };
+        case "top":
+          return { y: object.y + target.maxY - own.maxY };
+        case "bottom":
+          return { y: object.y + target.minY - own.minY };
+        case "centerY":
+          return { y: (target.minY + target.maxY) / 2 };
+      }
+    });
   }
 
   copySelected(): void {

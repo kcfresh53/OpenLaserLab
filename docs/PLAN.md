@@ -61,10 +61,14 @@ Units are millimetres with Y up (machine convention) everywhere. Only the canvas
 | UI state | Svelte 5 runes in store classes, immutable updates | Built in, typed, cheap with large geometry, makes undo easy |
 | SVG import | `usvg` + `kurbo` (Rust) | Resolves units, transforms and text. Curves flattened to 0.02 mm |
 | Image import | `image` crate | EXIF rotation, PNG/JPEG/BMP/GIF/WebP |
-| DXF import | `dxf` crate (later) | CutLabX supports it |
+| DXF import | `dxf` crate | Lines, arcs, circles, ellipses, polylines, splines, blocks. Text and dimensions are skipped |
+| Text | Built as SVG, outlined by `usvg` with system fonts | One pipeline for all vectors, stays editable |
+| Image tracing | Own marching squares and simplify | Small and enough for logos |
+| Project files | JSON `.olp`, images embedded, recovery copy in app data | Self-contained, survives moving the source files |
 | Toolpaths and G-code | Own Rust module | Small, testable, and the part we most need to control |
 | Serial | `serialport` crate on a dedicated thread | Mature, cross platform. Character counting streaming |
-| WiFi | later, behind the same `Transport` trait as serial | USB first. The trait is also how tests simulate a board |
+| WiFi | Telnet (port 23), else HTTP `/command` with WebSocket replies on 81, behind the `Transport` trait | Telnet is a plain stream. The fallback is what CutLabX uses. The trait is also how tests simulate a board |
+| Bluetooth | Serial ports macOS creates for paired devices | No BLE support: we do not know the board offers it |
 | Rust/TS types | Hand mirrored in `src/lib/types` | Small surface. Switch to generated bindings if it drifts |
 | Typing rule | `tsc --strict` plus ESLint `typedef` and `explicit-function-return-type` | Enforces explicit types |
 
@@ -76,8 +80,13 @@ Units are millimetres with Y up (machine convention) everywhere. Only the canvas
 3. **Device over USB (built, not yet tried on a machine).** Port detection, console, home, jog,
    origin, framing, streaming with progress, pause and stop. Tested against a simulated board.
 4. **Editing (done).** Move, rotate and scale gizmo, multi selection, undo and redo, clipboard.
-5. **Next.** Project save and open, material presets and test matrix, overscan and scan angle,
-   text and basic shapes, DXF, WiFi and Bluetooth, outline tracing of images.
+5. **Feature parity (done).** Projects, text, shapes, DXF, tracing, mirroring, scan angle,
+   overscan, materials, test grid, running G-code files, WiFi.
+
+Not planned unless wanted: rotary attachment, camera, AI and cloud features, `.cutlabx` files.
+
+Untried on hardware: everything WiFi (tested only against pretend boards on this computer),
+Bluetooth, and the WiFi setup commands (`$Sta/SSID=`, `$Sta/Password=`, `$Radio/Mode=STA`).
 
 ## Safety rules, as implemented
 
@@ -89,3 +98,6 @@ Units are millimetres with Y up (machine convention) everywhere. Only the canvas
 - An error, alarm or reboot ends the job. So do disconnecting and quitting.
 - Jobs outside the work area are refused. This assumes the machine is homed and no origin offset
   is set; the app cannot know where an unhomed head really is.
+- Running a G-code file shows it first, refuses settings (`$`) commands, and refuses files that
+  leave the work area. Its own power values are used as written.
+- Dialogs keep a Stop button while a job runs, and quitting then asks first.

@@ -1,6 +1,25 @@
 <script lang="ts">
   import { viewport } from "$lib/canvas/viewport.svelte";
-  import { notices } from "$lib/stores/notices.svelte";
+  import { device } from "$lib/stores/device.svelte";
+  import { project } from "$lib/stores/project.svelte";
+  import { ui, type Tool } from "$lib/stores/ui.svelte";
+
+  const TOOL_HINTS: Readonly<Record<Tool, string>> = {
+    select: "Click or drag a box to select. Drag an object to move it. Right-click for more.",
+    move: "Drag the arrows or the object. Shift keeps one axis, ⌘ ignores snapping.",
+    rotate: "Drag the ring. Shift snaps to 15°.",
+    scale: "Drag a handle. Shift toggles proportions, Option scales from the centre.",
+  };
+
+  const hint: string = $derived(
+    ui.view === "prepare"
+      ? project.objects.length === 0
+        ? "Press ? for keyboard shortcuts"
+        : TOOL_HINTS[ui.tool]
+      : ui.view === "preview"
+        ? "Coloured lines burn, grey lines are travel. Drag to pan."
+        : "Frame the job before starting it.",
+  );
 </script>
 
 <footer>
@@ -11,9 +30,9 @@
       X — &nbsp; Y — mm
     {/if}
   </span>
-  <span>{viewport.zoom.toFixed(1)} px/mm</span>
-  <span class="notice" class:error={notices.current?.level === "error"} title={notices.current?.message ?? ""}>
-    {notices.current?.message ?? "Drop SVG or image files onto the window to import"}
+  <span class="hint">{hint}</span>
+  <span class="link" class:online={device.connected}>
+    {device.connected ? `Connected · ${device.status || "…"}` : "Not connected"}
   </span>
 </footer>
 
@@ -33,14 +52,22 @@
   .cursor {
     min-width: 170px;
   }
-  .notice {
+  .hint {
     flex: 1;
-    text-align: right;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
-  .error {
-    color: var(--danger);
+  .link::before {
+    content: "";
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--border);
+  }
+  .online::before {
+    background: var(--accent);
   }
 </style>

@@ -17,8 +17,8 @@ export function buildJobRequest(): JobRequest | null {
     operations: project.operations,
     objects: project.objects.map((object: SceneObject): JobRequest["objects"][number] => {
       const geometry: Geometry = object.geometry;
-      // Rust reloads bitmaps from disk, so the preview image is not sent back.
-      const slim: JobGeometry = geometry.kind === "raster" ? { kind: "raster" } : geometry;
+      const slim: JobGeometry =
+        geometry.kind === "raster" ? { kind: "raster", dataUrl: geometry.dataUrl } : geometry;
       return { ...object, geometry: slim };
     }),
   };

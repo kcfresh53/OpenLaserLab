@@ -1,14 +1,17 @@
 import {
   connectDevice,
+  connectNetworkDevice,
   deviceAction,
   disconnectDevice,
   frameDeviceJob,
   jogDevice,
   listSerialPorts,
+  runDeviceFile,
   sendDeviceLine,
+  setupDeviceWifi,
   startDeviceJob,
 } from "$lib/api/backend";
-import type { DeviceAction, DeviceEvent, JobState, PortInfo, Position } from "$lib/types/device";
+import type { ConnectionKind, DeviceAction, DeviceEvent, JobState, PortInfo, Position } from "$lib/types/device";
 import type { JobRequest } from "$lib/types/job";
 import type { MachineProfile } from "$lib/types/machine";
 import { buildJobRequest } from "./job.svelte";
@@ -18,6 +21,22 @@ import { notices } from "./notices.svelte";
 /** WCH, maker of the CH340 serial chip in these engravers. */
 const WCH_VENDOR_ID: number = 0x1a86;
 const LOG_LIMIT: number = 300;
+const STORAGE_KEY: string = "openlaserlab.connection";
+
+interface Remembered {
+  readonly kind: ConnectionKind;
+  readonly portPath: string;
+  readonly host: string;
+}
+
+function remembered(): Remembered {
+  const fallback: Remembered = { kind: "serial", portPath: "", host: "" };
+  try {
+    return { ...fallback, ...(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}") as Partial<Remembered>) };
+  } catch {
+    return fallback;
+  }
+}
 
 export interface LogEntry {
   readonly id: number;
@@ -35,6 +54,8 @@ export interface JobProgress {
 class DeviceStore {
   ports: readonly PortInfo[] = $state.raw([]);
   portPath: string = $state("");
+  kind: ConnectionKind = $state("serial");
+  host: string = $state("");
   connected: boolean = $state(false);
   connecting: boolean = $state(false);
   status: string = $state("");
@@ -47,6 +68,19 @@ class DeviceStore {
   private nextLogId: number = 0;
 
   jobActive: boolean = $derived(this.progress?.state === "running" || this.progress?.state === "paused");
+
+  /** Restores the last way of connecting. */
+  recall(): void {
+    const last: Remembered = remembered();
+    this.kind = last.kind;
+    this.portPath = last.portPath;
+    this.host = last.host;
+  }
+
+  private remember(): void {
+    const last: Remembered = { kind: this.kind, portPath: this.portPath, host: this.host };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(last));
+  }
 
   async refreshPorts(): Promise<void> {
     await this.attempt(async (): Promise<void> => {
@@ -62,16 +96,30 @@ class DeviceStore {
 
   async connect(): Promise<void> {
     const profile: MachineProfile | null = machine.profile;
-    if (!profile || !this.portPath) {
+    const target: string = this.kind === "serial" ? this.portPath : this.host.trim();
+    if (!profile || !target) {
       return;
     }
     this.reset();
     this.connecting = true;
     await this.attempt(async (): Promise<void> => {
-      await connectDevice(this.portPath, profile.baudRate);
+      if (this.kind === "serial") {
+        await connectDevice(target, profile.baudRate);
+      } else {
+        await connectNetworkDevice(target);
+      }
       this.connected = true;
+      this.remember();
     });
     this.connecting = false;
+  }
+
+  setupWifi(ssid: string, password: string): Promise<void> {
+    return this.attempt((): Promise<void> => setupDeviceWifi(ssid, password));
+  }
+
+  runFile(path: string): Promise<void> {
+    return this.attempt((): Promise<void> => runDeviceFile(path));
   }
 
   async disconnect(): Promise<void> {
@@ -143,13 +191,20 @@ class DeviceStore {
           notices.error(`Job failed: ${event.message ?? "unknown error"}`);
         }
         break;
-      case "log":
+      case "log": {
+        // The board reports its address after joining a network.
+        const address: string | undefined = /\bIP=(\d{1,3}(?:\.\d{1,3}){3})\b/.exec(event.text)?.[1];
+        if (address && address !== "0.0.0.0" && this.kind === "serial") {
+          this.host = address;
+          this.remember();
+        }
         this.nextLogId += 1;
         this.log = [
           ...this.log.slice(1 - LOG_LIMIT),
           { id: this.nextLogId, outgoing: event.outgoing, text: event.text },
         ];
         break;
+      }
       case "disconnected":
         this.connected = false;
         this.status = "";

@@ -1,7 +1,9 @@
 use serde::Deserialize;
+use std::path::PathBuf;
+
 use tauri::{AppHandle, Emitter, State};
 
-use crate::device::session::Command;
+use crate::device::session::{Command, DeviceEvent};
 use crate::device::{DeviceManager, PortInfo, list_ports};
 use crate::error::AppError;
 use crate::job::{self, JobRequest, JobStats, Toolpath};
@@ -33,6 +35,13 @@ pub fn list_serial_ports() -> Result<Vec<PortInfo>, AppError> {
     list_ports()
 }
 
+fn forward(app: AppHandle) -> impl Fn(DeviceEvent) + Send + 'static {
+    move |event| {
+        // A closed window is the only way this fails, and then nobody is listening.
+        let _ = app.emit(EVENT_NAME, event);
+    }
+}
+
 #[tauri::command]
 pub async fn device_connect(
     app: AppHandle,
@@ -40,10 +49,37 @@ pub async fn device_connect(
     path: String,
     baud_rate: u32,
 ) -> Result<(), AppError> {
-    device.connect(&path, baud_rate, move |event| {
-        // A closed window is the only way this fails, and then nobody is listening.
-        let _ = app.emit(EVENT_NAME, event);
-    })
+    device.connect_serial(&path, baud_rate, forward(app))
+}
+
+#[tauri::command]
+pub async fn device_connect_network(
+    app: AppHandle,
+    device: State<'_, DeviceManager>,
+    host: String,
+) -> Result<(), AppError> {
+    device.connect_network(&host, forward(app))
+}
+
+/// Joins the machine to a WiFi network, using the commands CutLabX sends.
+#[tauri::command]
+pub fn device_setup_wifi(
+    device: State<'_, DeviceManager>,
+    ssid: String,
+    password: String,
+) -> Result<(), AppError> {
+    let valid = |text: &str| text.len() <= 64 && !text.contains(['\n', '\r', '?', '!', '~']);
+    if ssid.is_empty() || !valid(&ssid) || !valid(&password) {
+        return Err(AppError::Device(
+            "the network name and password may not contain ? ! ~ or exceed 64 characters".into(),
+        ));
+    }
+    device.send(Command::Send(vec![
+        format!("$Sta/SSID={ssid}"),
+        format!("$Sta/Password={password}"),
+        "$Radio/Mode=STA".into(),
+        "$I".into(),
+    ]))
 }
 
 #[tauri::command]
@@ -97,16 +133,23 @@ pub fn device_jog(
     )]))
 }
 
+/// Without laser mode, pausing might leave the beam on.
+fn require_laser_mode(device: &DeviceManager) -> Result<(), AppError> {
+    if device.setting(SETTING_LASER_MODE) == Some(1.0) {
+        Ok(())
+    } else {
+        Err(AppError::Device(
+            "the machine has not confirmed laser mode ($32=1), so pausing might not switch the laser off".into(),
+        ))
+    }
+}
+
 /// Scales power to the board's own `$30` and refuses to run without laser mode.
 fn prepare(
     device: &DeviceManager,
     mut job: JobRequest,
 ) -> Result<(JobRequest, Toolpath), AppError> {
-    if device.setting(SETTING_LASER_MODE) != Some(1.0) {
-        return Err(AppError::Device(
-            "the machine has not confirmed laser mode ($32=1), so pausing might not switch the laser off".into(),
-        ));
-    }
+    require_laser_mode(device)?;
     if let Some(max) = device.setting(SETTING_MAX_SPINDLE)
         && max >= 1.0
     {
@@ -143,4 +186,15 @@ pub async fn device_frame(
         power,
         FRAME_FEED_MM_PER_MIN.min(job.profile.max_feed_mm_per_min),
     )))
+}
+
+/// Streams a G-code file as it is, minus comments.
+#[tauri::command]
+pub async fn device_run_file(
+    device: State<'_, DeviceManager>,
+    path: PathBuf,
+) -> Result<(), AppError> {
+    require_laser_mode(&device)?;
+    let lines: Vec<String> = job::program::lines(&std::fs::read_to_string(path)?)?;
+    device.send(Command::StartJob(lines))
 }

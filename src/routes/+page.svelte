@@ -1,12 +1,14 @@
 <script lang="ts">
   import type { UnlistenFn } from "@tauri-apps/api/event";
-  import { onMount } from "svelte";
-  import { onDeviceEvent, onFilesDropped } from "$lib/api/backend";
+  import { onMount, untrack } from "svelte";
+  import { onCloseRequested, onDeviceEvent, onFilesDropped, setWindowTitle } from "$lib/api/backend";
   import ConnectionPanel from "$lib/components/device/ConnectionPanel.svelte";
   import ConsolePanel from "$lib/components/device/ConsolePanel.svelte";
   import MotionPanel from "$lib/components/device/MotionPanel.svelte";
   import RunPanel from "$lib/components/device/RunPanel.svelte";
+  import DialogHost from "$lib/components/dialogs/DialogHost.svelte";
   import StatusBar from "$lib/components/layout/StatusBar.svelte";
+  import Toast from "$lib/components/layout/Toast.svelte";
   import Toolbar from "$lib/components/layout/Toolbar.svelte";
   import MachinePanel from "$lib/components/panels/MachinePanel.svelte";
   import ObjectList from "$lib/components/panels/ObjectList.svelte";
@@ -16,18 +18,76 @@
   import PreviewCanvas from "$lib/components/workspace/PreviewCanvas.svelte";
   import WorkspaceCanvas from "$lib/components/workspace/WorkspaceCanvas.svelte";
   import { device } from "$lib/stores/device.svelte";
+  import { dialogs } from "$lib/stores/dialogs.svelte";
+  import { offerRecovery, projectName, settleChanges, updateRecovery } from "$lib/stores/files.svelte";
   import { importPaths } from "$lib/stores/importer";
   import { machine } from "$lib/stores/machine.svelte";
   import { notices } from "$lib/stores/notices.svelte";
+  import { project } from "$lib/stores/project.svelte";
   import { handleShortcut } from "$lib/stores/shortcuts";
   import { ui } from "$lib/stores/ui.svelte";
   import type { DeviceEvent } from "$lib/types/device";
+
+  /** Quiet period before the recovery copy is written. */
+  const RECOVERY_DELAY_MS: number = 1500;
+
+  // Not written until the startup offer to restore has been answered.
+  let recoveryReady: boolean = $state(false);
+
+  $effect((): (() => void) | void => {
+    void project.objects;
+    void project.operations;
+    void project.dirty;
+    if (recoveryReady) {
+      const timer: ReturnType<typeof setTimeout> = setTimeout(
+        (): void => untrack((): void => void updateRecovery()),
+        RECOVERY_DELAY_MS,
+      );
+      return (): void => clearTimeout(timer);
+    }
+  });
+
+  $effect((): void => {
+    const title: string = `${projectName()}${project.dirty ? " •" : ""} – OpenLaserLab`;
+    setWindowTitle(title).catch((error: unknown): void => notices.error(String(error)));
+  });
+
+  async function mayClose(): Promise<boolean> {
+    if (device.jobActive) {
+      const answer: string | null = await dialogs.ask({
+        title: "A job is running",
+        message: "Quitting stops the machine.",
+        choices: [
+          { id: "stay", label: "Keep running", style: "primary" },
+          { id: "quit", label: "Stop and quit", style: "danger" },
+        ],
+      });
+      if (answer !== "quit") {
+        return false;
+      }
+    }
+    const settled: boolean = await settleChanges();
+    if (settled) {
+      // Chosen deliberately, so there is nothing to recover next time.
+      project.markSaved(project.objects, project.operations);
+      await updateRecovery();
+    }
+    return settled;
+  }
 
   onMount((): (() => void) => {
     const unlisten: UnlistenFn[] = [];
     const report: (error: unknown) => void = (error: unknown): void => notices.error(String(error));
     const keep: (stop: UnlistenFn) => void = (stop: UnlistenFn): void => void unlisten.push(stop);
-    machine.load().catch(report);
+    device.recall();
+    machine
+      .load()
+      .then(offerRecovery)
+      .then((): void => {
+        recoveryReady = true;
+      })
+      .catch(report);
+    onCloseRequested(mayClose).then(keep).catch(report);
     onFilesDropped((paths: string[]): void => void importPaths(paths))
       .then(keep)
       .catch(report);
@@ -69,6 +129,8 @@
   </div>
   <StatusBar />
 </main>
+<DialogHost />
+<Toast />
 
 <style>
   main {

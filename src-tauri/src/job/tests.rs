@@ -21,6 +21,9 @@ fn operation(mode: OperationMode) -> JobOperation {
         enabled: true,
         image_mode: ImageMode::Threshold,
         invert: false,
+        overscan_mm: 0.0,
+        scan_angle_deg: 0.0,
+        bidirectional: true,
     }
 }
 
@@ -39,7 +42,6 @@ fn square(half: f64) -> Polyline {
 
 fn object(polylines: Vec<Polyline>, x: f64) -> JobObject {
     JobObject {
-        source_path: String::new(),
         x,
         y: 40.0,
         width_mm: 20.0,
@@ -47,6 +49,9 @@ fn object(polylines: Vec<Polyline>, x: f64) -> JobObject {
         base_width_mm: 20.0,
         base_height_mm: 20.0,
         rotation_deg: 0.0,
+        mirror_x: false,
+        mirror_y: false,
+        settings_override: None,
         operation_id: String::from("op"),
         visible: true,
         geometry: JobGeometry::Vector { polylines },
@@ -128,22 +133,78 @@ fn gcode_keeps_the_laser_off_while_travelling() {
 
 #[test]
 fn image_engraving_burns_only_dark_pixels_at_the_right_place() {
-    let file: std::path::PathBuf =
-        std::env::temp_dir().join(format!("openlaserlab-test-{}.png", std::process::id()));
     // Left half black, right half white.
-    image::RgbImage::from_fn(10, 10, |x, _y| image::Rgb([if x < 5 { 0 } else { 255 }; 3]))
-        .save(&file)
-        .expect("write png");
-
+    let bitmap: image::DynamicImage =
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(10, 10, |x, _y| {
+            image::Rgb([if x < 5 { 0 } else { 255 }; 3])
+        }));
     let mut picture: JobObject = object(Vec::new(), 40.0);
-    picture.source_path = file.to_string_lossy().into_owned();
-    picture.geometry = JobGeometry::Raster;
+    picture.geometry = JobGeometry::Raster {
+        data_url: crate::import::raster::encode_data_url(&bitmap).expect("png"),
+    };
     let job: JobRequest = request(OperationMode::Image, vec![picture]);
     let path: Toolpath = build(&job).expect("job");
-    std::fs::remove_file(&file).expect("clean up");
     let result: JobStats = stats(&path);
 
     assert!((result.min_x - 30.0).abs() < 1e-6);
     assert!((result.max_x - 40.0).abs() < 1.01);
     assert!(result.min_y >= 30.0 && result.max_y <= 50.0);
+}
+
+#[test]
+fn mirrored_images_burn_the_other_half() {
+    let bitmap: image::DynamicImage =
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(10, 10, |x, _y| {
+            image::Rgb([if x < 5 { 0 } else { 255 }; 3])
+        }));
+    let mut picture: JobObject = object(Vec::new(), 40.0);
+    picture.mirror_x = true;
+    picture.geometry = JobGeometry::Raster {
+        data_url: crate::import::raster::encode_data_url(&bitmap).expect("png"),
+    };
+    let result: JobStats =
+        stats(&build(&request(OperationMode::Image, vec![picture])).expect("job"));
+
+    assert!(result.min_x > 38.9 && (result.max_x - 50.0).abs() < 1e-6);
+}
+
+#[test]
+fn vertical_fill_covers_the_same_area_with_overscan_in_bounds() {
+    let mut job: JobRequest = request(OperationMode::Fill, vec![object(vec![square(10.0)], 10.0)]);
+    job.operations[0].scan_angle_deg = 90.0;
+    job.operations[0].overscan_mm = 3.0;
+    // The square touches the left edge and Y is clear, so this must still build.
+    let path: Toolpath = build(&job).expect("job");
+
+    assert!((stats(&path).burn_mm - 400.0).abs() < 1e-6);
+    assert!(
+        path.moves
+            .iter()
+            .any(|step| step.power == 0 && !step.rapid && step.y > 50.5)
+    );
+}
+
+#[test]
+fn overrides_burn_at_their_own_power_and_speed() {
+    let mut weak: JobObject = object(vec![square(5.0)], 20.0);
+    weak.settings_override = Some(Override {
+        speed_mm_per_min: 600.0,
+        power_percent: 10.0,
+    });
+    let job: JobRequest = request(
+        OperationMode::Line,
+        vec![weak, object(vec![square(5.0)], 60.0)],
+    );
+    let lines: Vec<String> = gcode::lines(&build(&job).expect("job"), &job.profile);
+
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("S100") && l.contains("F600"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("S500") && l.contains("F1000"))
+    );
 }

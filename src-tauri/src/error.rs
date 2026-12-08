@@ -6,6 +6,8 @@ pub enum AppError {
     Io(#[from] std::io::Error),
     #[error("could not parse the SVG: {0}")]
     Svg(#[from] usvg::Error),
+    #[error("could not read the DXF: {0}")]
+    Dxf(String),
     #[error("could not decode the image: {0}")]
     Image(#[from] image::ImageError),
     #[error("unsupported file type: {0}")]

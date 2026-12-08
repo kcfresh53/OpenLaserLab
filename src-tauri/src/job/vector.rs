@@ -1,4 +1,4 @@
-use super::{JobGeometry, JobObject, Toolpath, distance};
+use super::{JobGeometry, JobObject, JobOperation, JobProfile, Toolpath, distance, scan_line};
 use crate::error::AppError;
 use crate::geometry::{Bounds, Point, Polyline};
 
@@ -11,8 +11,9 @@ fn placed(object: &JobObject) -> Vec<Polyline> {
     };
     // A straight horizontal or vertical line has zero size on one axis.
     let scale = |size: f64, base: f64| -> f64 { if base > 0.0 { size / base } else { 1.0 } };
-    let scale_x: f64 = scale(object.width_mm, object.base_width_mm);
-    let scale_y: f64 = scale(object.height_mm, object.base_height_mm);
+    let flip = |mirrored: bool| -> f64 { if mirrored { -1.0 } else { 1.0 } };
+    let scale_x: f64 = scale(object.width_mm, object.base_width_mm) * flip(object.mirror_x);
+    let scale_y: f64 = scale(object.height_mm, object.base_height_mm) * flip(object.mirror_y);
     let (sin, cos): (f64, f64) = object.rotation_deg.to_radians().sin_cos();
 
     polylines
@@ -104,23 +105,36 @@ pub fn trace(path: &mut Toolpath, objects: &[&JobObject], power: u32) {
     }
 }
 
-/// Horizontal scanlines with the even-odd rule, alternating direction.
+/// Parallel scanlines at the operation's angle, using the even-odd rule.
 pub fn fill(
     path: &mut Toolpath,
     object: &JobObject,
-    interval_mm: f64,
+    operation: &JobOperation,
+    profile: &JobProfile,
     power: u32,
 ) -> Result<(), AppError> {
+    let interval_mm: f64 = operation.line_interval_mm;
     if interval_mm.is_nan() || interval_mm < MIN_LINE_INTERVAL_MM {
         return Err(AppError::InvalidJob(String::from(
             "line interval is too small",
         )));
     }
-    let lines: Vec<Polyline> = placed(object);
+    // Rotate the shapes so the scan direction is horizontal, then rotate back.
+    let (sin, cos): (f64, f64) = operation.scan_angle_deg.to_radians().sin_cos();
+    let into_scan = |p: Point| -> Point { [p[0] * cos + p[1] * sin, -p[0] * sin + p[1] * cos] };
+    let out_of_scan = |p: Point| -> Point { [p[0] * cos - p[1] * sin, p[0] * sin + p[1] * cos] };
+    let lines: Vec<Polyline> = placed(object)
+        .into_iter()
+        .map(|line: Polyline| Polyline {
+            points: line.points.into_iter().map(into_scan).collect(),
+            closed: line.closed,
+        })
+        .collect();
     let Some(bounds) = Bounds::of(&lines) else {
         return Ok(());
     };
     let rows: usize = (bounds.height() / interval_mm).floor() as usize;
+    let mut reverse: bool = false;
 
     for row in 0..=rows {
         // Sample inside the row so an edge on the boundary is not counted twice.
@@ -141,18 +155,16 @@ pub fn fill(
             }
         }
         crossings.sort_by(f64::total_cmp);
-
-        let mut spans: Vec<(f64, f64)> = crossings
-            .chunks_exact(2)
-            .map(|pair: &[f64]| (pair[0], pair[1]))
-            .collect();
-        if row % 2 == 1 {
-            spans.reverse();
-            spans = spans.into_iter().map(|(a, b): (f64, f64)| (b, a)).collect();
+        if reverse {
+            crossings.reverse();
         }
-        for (start, end) in spans {
-            path.travel_to([start, y]);
-            path.feed_to([end, y], power);
+        let spans: Vec<(Point, Point, u32)> = crossings
+            .chunks_exact(2)
+            .map(|pair: &[f64]| (out_of_scan([pair[0], y]), out_of_scan([pair[1], y]), power))
+            .collect();
+        if !spans.is_empty() {
+            scan_line(path, &spans, operation.overscan_mm, profile);
+            reverse = operation.bidirectional && !reverse;
         }
     }
     Ok(())

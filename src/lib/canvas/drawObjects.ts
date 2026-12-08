@@ -73,7 +73,13 @@ export function drawObjects(
     if (object.geometry.kind === "vector") {
       // Transform the path, not the canvas, so stroke width stays constant.
       const screenPath: Path2D = new Path2D();
-      screenPath.addPath(localPath(object.geometry), objectMatrix(object, view).scaleSelf(scaleX, scaleY));
+      screenPath.addPath(
+        localPath(object.geometry),
+        objectMatrix(object, view).scaleSelf(
+          object.mirrorX ? -scaleX : scaleX,
+          object.mirrorY ? -scaleY : scaleY,
+        ),
+      );
       context.strokeStyle = outside ? "#ff3b30" : color;
       context.lineWidth = 1.25;
       context.stroke(screenPath);
@@ -81,7 +87,10 @@ export function drawObjects(
       const image: HTMLImageElement = bitmap(object.geometry, requestRedraw);
       if (image.complete && image.naturalWidth > 0) {
         context.save();
-        const matrix: DOMMatrix = objectMatrix(object, view).scaleSelf(1, -1);
+        const matrix: DOMMatrix = objectMatrix(object, view).scaleSelf(
+          object.mirrorX ? -1 : 1,
+          object.mirrorY ? 1 : -1,
+        );
         context.transform(matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f);
         context.drawImage(image, -object.widthMm / 2, -object.heightMm / 2, object.widthMm, object.heightMm);
         context.restore();

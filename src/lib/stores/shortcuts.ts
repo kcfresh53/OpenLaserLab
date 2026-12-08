@@ -1,5 +1,7 @@
 import { viewport } from "$lib/canvas/viewport.svelte";
 import type { SceneObject } from "$lib/types/project";
+import { dialogs } from "./dialogs.svelte";
+import { newProject, openFromDialog, save } from "./files.svelte";
 import { importFromDialog } from "./importer";
 import { job } from "./job.svelte";
 import { machine } from "./machine.svelte";
@@ -25,6 +27,7 @@ const TOOL_KEYS: Readonly<Record<string, Tool>> = {
 function isTyping(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLSelectElement ||
+    target instanceof HTMLTextAreaElement ||
     (target instanceof HTMLInputElement && target.type !== "checkbox" && target.type !== "range")
   );
 }
@@ -63,7 +66,9 @@ function editShortcut(event: KeyboardEvent, key: string, command: boolean): bool
         return false;
     }
   }
-  if (key in TOOL_KEYS) {
+  if (key === "t") {
+    dialogs.show({ kind: "text", objectId: null });
+  } else if (key in TOOL_KEYS) {
     ui.tool = TOOL_KEYS[key];
   } else if (event.key === "Escape") {
     project.select([]);
@@ -79,20 +84,48 @@ function editShortcut(event: KeyboardEvent, key: string, command: boolean): bool
   return true;
 }
 
+/** Shortcuts that work everywhere, even while a field has focus. */
+function fileShortcut(event: KeyboardEvent, key: string): boolean {
+  switch (key) {
+    case "n":
+      void newProject();
+      return true;
+    case "o":
+      void openFromDialog();
+      return true;
+    case "s":
+      void save(event.shiftKey);
+      return true;
+    case "i":
+      void importFromDialog();
+      return true;
+    case "e":
+      void job.export();
+      return true;
+    default:
+      return false;
+  }
+}
+
 export function handleShortcut(event: KeyboardEvent): void {
   // A canvas drag may already have used the key (Escape cancels it).
-  if (event.defaultPrevented || isTyping(event.target)) {
+  if (event.defaultPrevented || dialogs.current) {
     return;
   }
   const command: boolean = event.metaKey || event.ctrlKey;
   const key: string = event.key.toLowerCase();
 
-  if (command && key === "o") {
-    void importFromDialog();
-  } else if (command && key === "e") {
-    void job.export();
-  } else if (!command && key === "f" && machine.profile) {
+  if (command && fileShortcut(event, key)) {
+    event.preventDefault();
+    return;
+  }
+  if (isTyping(event.target)) {
+    return;
+  }
+  if (!command && key === "f" && machine.profile) {
     viewport.fit(machine.profile.bedWidthMm, machine.profile.bedHeightMm);
+  } else if (event.key === "?") {
+    dialogs.show({ kind: "shortcuts" });
   } else if (ui.view !== "prepare" || !editShortcut(event, key, command)) {
     return;
   }

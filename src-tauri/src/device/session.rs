@@ -92,10 +92,20 @@ struct Session<T: Transport, E: Fn(DeviceEvent)> {
     incoming: Vec<u8>,
     last_status: Instant,
     last_progress: Instant,
+    last_heard: Instant,
+    silence_limit: Option<Duration>,
 }
 
 /// Runs until disconnected or the command channel closes.
-pub fn run<T: Transport, E: Fn(DeviceEvent)>(port: T, commands: Receiver<Command>, emit: E) {
+///
+/// `silence_limit` ends the session if nothing at all arrives for that long. A
+/// dropped WiFi link often looks like silence rather than an error.
+pub fn run<T: Transport, E: Fn(DeviceEvent)>(
+    port: T,
+    commands: Receiver<Command>,
+    silence_limit: Option<Duration>,
+    emit: E,
+) {
     let now: Instant = Instant::now();
     let mut session: Session<T, E> = Session {
         port,
@@ -107,6 +117,8 @@ pub fn run<T: Transport, E: Fn(DeviceEvent)>(port: T, commands: Receiver<Command
         incoming: Vec::new(),
         last_status: now,
         last_progress: now,
+        last_heard: now,
+        silence_limit,
     };
     session.query_machine();
     let reason: Option<String> = session
@@ -132,6 +144,12 @@ impl<T: Transport, E: Fn(DeviceEvent)> Session<T, E> {
                 }
             }
             self.read()?;
+            if self
+                .silence_limit
+                .is_some_and(|limit| self.last_heard.elapsed() > limit)
+            {
+                return Err(std::io::Error::other("the machine stopped answering"));
+            }
             if self
                 .booting_until
                 .is_some_and(|until| Instant::now() >= until)
@@ -223,7 +241,13 @@ impl<T: Transport, E: Fn(DeviceEvent)> Session<T, E> {
             self.port.write_all(line.as_bytes())?;
             self.port.write_all(b"\n")?;
             if source == Source::User {
-                self.log(true, &line);
+                // The WiFi password must not end up in the console.
+                let shown: &str = if line.starts_with("$Sta/Password=") {
+                    "$Sta/Password=********"
+                } else {
+                    &line
+                };
+                self.log(true, shown);
             }
         }
         self.port.flush()
@@ -234,7 +258,10 @@ impl<T: Transport, E: Fn(DeviceEvent)> Session<T, E> {
         let mut buffer: [u8; 512] = [0; 512];
         match self.port.read(&mut buffer) {
             Ok(0) => return Err(std::io::Error::from(ErrorKind::UnexpectedEof)),
-            Ok(count) => self.incoming.extend_from_slice(&buffer[..count]),
+            Ok(count) => {
+                self.incoming.extend_from_slice(&buffer[..count]);
+                self.last_heard = Instant::now();
+            }
             Err(error)
                 if matches!(
                     error.kind(),

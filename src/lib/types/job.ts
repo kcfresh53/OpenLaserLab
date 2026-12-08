@@ -5,7 +5,7 @@ import type { Operation, SceneObject } from "./project";
 
 export type JobGeometry =
   | { readonly kind: "vector"; readonly polylines: readonly Polyline[] }
-  | { readonly kind: "raster" };
+  | { readonly kind: "raster"; readonly dataUrl: string };
 
 export interface JobRequest {
   readonly profile: MachineProfile;

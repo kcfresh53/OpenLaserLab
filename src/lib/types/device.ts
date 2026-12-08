@@ -39,3 +39,5 @@ export type DeviceAction =
   | "resume"
   | "stop"
   | "jogCancel";
+
+export type ConnectionKind = "serial" | "network";

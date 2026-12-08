@@ -5,20 +5,29 @@ export interface Notice {
   readonly message: string;
 }
 
-/** The one-line message shown in the status bar. */
+const INFO_MS: number = 3500;
+
+/** The message shown over the workspace. Errors stay until dismissed. */
 class NoticeStore {
   current: Notice | null = $state.raw(null);
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
   info(message: string): void {
-    this.current = { level: "info", message };
+    this.set({ level: "info", message });
+    this.timer = setTimeout((): void => this.clear(), INFO_MS);
   }
 
   error(message: string): void {
-    this.current = { level: "error", message };
+    this.set({ level: "error", message });
   }
 
   clear(): void {
-    this.current = null;
+    this.set(null);
+  }
+
+  private set(notice: Notice | null): void {
+    clearTimeout(this.timer);
+    this.current = notice;
   }
 }
 

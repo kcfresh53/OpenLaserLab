@@ -31,5 +31,38 @@ this for TypeScript and Svelte. Rust follows it by convention.
 | Tools | `V` select, `M` or `G` move, `R` rotate, `S` scale |
 | While dragging | Shift: one axis (move), 15° steps (rotate), toggle proportions (scale). Option: scale from centre. Esc cancels |
 | Nudge | arrows 1 mm, Shift 10 mm, Option 0.1 mm |
+| Snapping | on by default; hold ⌘ while dragging to skip it |
+| Add | `T` text; shapes and test grid in the left tool strip |
+| Object menu | right-click; double-click edits text |
 | Edit | ⌘Z, ⇧⌘Z, ⌘C, ⌘X, ⌘V, ⌘D, Delete |
-| Files | ⌘O import, ⌘E export G-code |
+| Files | ⌘N new, ⌘O open, ⌘S save, ⇧⌘S save as, ⌘I import, ⌘E export G-code |
+| Help | `?` lists every shortcut |
+
+## What it does
+
+- Import SVG, DXF and images, or drop them on the window. Add text and shapes in the app.
+- Move, rotate, scale, mirror, align and snap. Trace an image into cut lines.
+- Four operations (image, fill, line, cut) with speed, power, passes, line interval, scan angle,
+  overscan and one or both directions. Save settings you like as materials.
+- Material test grid: one square for every speed and power combination, labelled.
+- Preview the toolpath with playback and a time estimate, then export G-code.
+- Run over USB, a Bluetooth serial port or WiFi, including G-code files made elsewhere.
+- Projects are single `.olp` files with images embedded. Unsaved work is offered back after a quit
+  or crash.
+
+## App icon
+
+Edit the [standalone SVG](src-tauri/icons/OpenLaserLab.svg) for the flat icon and the
+[Icon Composer document](src-tauri/icons/OpenLaserLab.icon) for the layered macOS icon.
+After editing the Mac icon, compile it with Xcode's asset catalog compiler from the repository root.
+
+```bash
+icon_output=$(mktemp -d)
+xcrun actool src-tauri/icons/OpenLaserLab.icon --compile "$icon_output" \
+  --platform macosx --minimum-deployment-target 10.13 --app-icon OpenLaserLab \
+  --output-partial-info-plist "$icon_output/Info.plist"
+cp "$icon_output/Assets.car" src-tauri/icons/Assets.car
+cp "$icon_output/OpenLaserLab.icns" src-tauri/icons/icon.icns
+```
+
+Tauri bundles the asset catalog for Liquid Glass and the ICNS for older versions of macOS.

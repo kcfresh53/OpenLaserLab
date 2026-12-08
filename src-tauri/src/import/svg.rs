@@ -4,9 +4,9 @@ use std::sync::LazyLock;
 use kurbo::{BezPath, PathEl, Point as KurboPoint};
 use usvg::tiny_skia_path::{PathSegment, Point as SkiaPoint, Transform};
 
-use super::{ImportedGeometry, ImportedObject, file_name};
+use super::{ImportedObject, vector_object};
 use crate::error::AppError;
-use crate::geometry::{Bounds, Point, Polyline};
+use crate::geometry::{Point, Polyline};
 
 /// CSS pixels per inch; usvg resolves every SVG unit into these.
 const SVG_DPI: f64 = 96.0;
@@ -18,37 +18,21 @@ static FONTS: LazyLock<usvg::FontdbResolver> = LazyLock::new(usvg::FontdbResolve
 
 pub fn import(path: &Path) -> Result<ImportedObject, AppError> {
     let data: Vec<u8> = std::fs::read(path)?;
+    let (polylines, warnings): (Vec<Polyline>, Vec<String>) = outline(&data, path.parent())?;
+    vector_object(path, polylines, warnings)
+}
+
+/// Flattens an SVG document to millimetre polylines, Y up.
+pub fn outline(
+    data: &[u8],
+    resources_dir: Option<&Path>,
+) -> Result<(Vec<Polyline>, Vec<String>), AppError> {
     let options: usvg::Options = usvg::Options {
         dpi: SVG_DPI as f32,
-        resources_dir: path.parent().map(Path::to_path_buf),
+        resources_dir: resources_dir.map(Path::to_path_buf),
         ..usvg::Options::default()
     };
-
-    let (polylines, warnings): (Vec<Polyline>, Vec<String>) = parse(&data, &options)?;
-    let bounds: Bounds = Bounds::of(&polylines).ok_or(AppError::Empty)?;
-    let center: Point = bounds.center();
-    let centered: Vec<Polyline> = polylines
-        .into_iter()
-        .map(|line: Polyline| Polyline {
-            points: line
-                .points
-                .iter()
-                .map(|point: &Point| [point[0] - center[0], point[1] - center[1]])
-                .collect(),
-            closed: line.closed,
-        })
-        .collect();
-
-    Ok(ImportedObject {
-        name: file_name(path),
-        source_path: path.to_string_lossy().into_owned(),
-        width_mm: bounds.width(),
-        height_mm: bounds.height(),
-        geometry: ImportedGeometry::Vector {
-            polylines: centered,
-        },
-        warnings,
-    })
+    parse(data, &options)
 }
 
 fn parse(data: &[u8], options: &usvg::Options) -> Result<(Vec<Polyline>, Vec<String>), AppError> {
@@ -143,6 +127,7 @@ fn push_line(polylines: &mut Vec<Polyline>, points: Vec<Point>, closed: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geometry::Bounds;
 
     #[test]
     fn keeps_physical_size_and_flips_y() {

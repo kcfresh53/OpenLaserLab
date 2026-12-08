@@ -1,5 +1,20 @@
 import type { Geometry } from "./geometry";
 
+/** Mirrors `TextSpec` in src-tauri/src/import/text.rs. */
+export interface TextSpec {
+  readonly text: string;
+  readonly fontFamily: string;
+  readonly sizeMm: number;
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+
+/** Speed and power for one object, in place of its operation's. */
+export interface SettingsOverride {
+  readonly speedMmPerMin: number;
+  readonly powerPercent: number;
+}
+
 export type OperationMode = "line" | "fill" | "image";
 export type ImageMode = "dither" | "threshold" | "grayscale";
 
@@ -18,6 +33,10 @@ export interface Operation {
   /** Image mode only. */
   readonly imageMode: ImageMode;
   readonly invert: boolean;
+  /** Fill and image modes: run-up past each end of a scan line. */
+  readonly overscanMm: number;
+  readonly scanAngleDeg: number;
+  readonly bidirectional: boolean;
 }
 
 export interface SceneObject {
@@ -34,6 +53,12 @@ export interface SceneObject {
   readonly baseHeightMm: number;
   /** Counter-clockwise. */
   readonly rotationDeg: number;
+  /** Mirroring is applied before rotation. */
+  readonly mirrorX: boolean;
+  readonly mirrorY: boolean;
+  readonly settingsOverride: SettingsOverride | null;
+  /** Present for text objects, so they stay editable. */
+  readonly text: TextSpec | null;
   readonly operationId: string;
   readonly visible: boolean;
   readonly geometry: Geometry;

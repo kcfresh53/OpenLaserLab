@@ -4,15 +4,19 @@
   import { drawObjects } from "$lib/canvas/drawObjects";
   import { moveBy, rotateBy, scaleBy, type Patches } from "$lib/canvas/gestures";
   import { drawGizmo, handleCursor, hitHandle, type Handle } from "$lib/canvas/gizmo";
+  import { snapMove, snapTargets, type Guides, type SnapResult } from "$lib/canvas/snapping";
   import { attachSurface, localPoint, prepareContext } from "$lib/canvas/surface";
-  import { hitTest, objectExtent, selectionFrame, type Extent, type Frame } from "$lib/canvas/transforms";
+  import { hitTest, objectExtent, selectionFrame, unionExtent, type Extent, type Frame } from "$lib/canvas/transforms";
   import { viewport } from "$lib/canvas/viewport.svelte";
+  import { dialogs } from "$lib/stores/dialogs.svelte";
   import { machine } from "$lib/stores/machine.svelte";
   import { project } from "$lib/stores/project.svelte";
   import { ui } from "$lib/stores/ui.svelte";
   import type { Point } from "$lib/types/geometry";
   import type { MachineProfile } from "$lib/types/machine";
   import type { SceneObject } from "$lib/types/project";
+  import ContextMenu from "./ContextMenu.svelte";
+  import EmptyState from "./EmptyState.svelte";
   import ToolStrip from "./ToolStrip.svelte";
   import ViewControls from "./ViewControls.svelte";
 
@@ -20,6 +24,8 @@
   const HIT_SLACK_PX: number = 4;
   /** Movement below this is a click, not a drag. */
   const DRAG_THRESHOLD_PX: number = 3;
+  /** How close an edge must be to snap, in screen pixels. */
+  const SNAP_PX: number = 7;
 
   type Drag =
     | { readonly kind: "pan"; lastX: number; lastY: number }
@@ -37,6 +43,10 @@
   let container: HTMLDivElement;
   let canvas: HTMLCanvasElement;
   let drag: Drag | null = null;
+  let guides: Guides = { x: null, y: null };
+  let menu: Point | null = $state.raw(null);
+  /** Where a right button press started; a click without dragging opens the menu. */
+  let rightPress: Point | null = null;
   let spaceHeld: boolean = false;
   let cursor: string = $state("default");
   /** Bumped to repaint for changes outside reactive state. */
@@ -61,6 +71,8 @@
   function onPointerDown(event: PointerEvent): void {
     const screen: Point = localPoint(canvas, event);
     canvas.setPointerCapture(event.pointerId);
+    menu = null;
+    rightPress = event.button === 2 ? screen : null;
     if (event.button !== 0 || spaceHeld) {
       drag = { kind: "pan", lastX: screen[0], lastY: screen[1] };
       return;
@@ -106,6 +118,25 @@
       dy = 0;
     } else if (axis === "y") {
       dx = 0;
+    }
+    const profile: MachineProfile | null = machine.profile;
+    guides = { x: null, y: null };
+    if (ui.snap && !event.metaKey && profile) {
+      const ids: Set<string> = new Set(active.originals.map((object: SceneObject): string => object.id));
+      const snapped: SnapResult = snapMove(
+        unionExtent(active.originals),
+        dx,
+        dy,
+        snapTargets(
+          project.objects.filter((object: SceneObject): boolean => !ids.has(object.id)),
+          profile,
+        ),
+        SNAP_PX / viewport.zoom,
+      );
+      // An axis lock wins over snapping on the locked axis.
+      dx = axis === "y" ? dx : snapped.dx;
+      dy = axis === "x" ? dy : snapped.dy;
+      guides = { x: axis === "y" ? null : snapped.guides.x, y: axis === "x" ? null : snapped.guides.y };
     }
     return moveBy(active.originals, dx, dy);
   }
@@ -170,14 +201,35 @@
     }
   }
 
-  function onPointerUp(): void {
-    if (drag?.kind === "box") {
-      repaint += 1;
-    }
+  function onPointerUp(event: PointerEvent): void {
+    const screen: Point = localPoint(canvas, event);
     drag = null;
+    guides = { x: null, y: null };
+    repaint += 1;
+    if (rightPress && Math.hypot(screen[0] - rightPress[0], screen[1] - rightPress[1]) < DRAG_THRESHOLD_PX) {
+      const point: Point = viewport.toMachine(screen[0], screen[1]);
+      const hit: SceneObject | null = hitTest(project.objects, point, HIT_SLACK_PX / viewport.zoom);
+      if (hit && !project.selectedIds.includes(hit.id)) {
+        project.select([hit.id]);
+      }
+      menu = screen;
+    }
+    rightPress = null;
+  }
+
+  function onDoubleClick(event: MouseEvent): void {
+    const screen: Point = localPoint(canvas, event);
+    const point: Point = viewport.toMachine(screen[0], screen[1]);
+    const hit: SceneObject | null = hitTest(project.objects, point, HIT_SLACK_PX / viewport.zoom);
+    if (hit?.text) {
+      dialogs.show({ kind: "text", objectId: hit.id });
+    }
   }
 
   function onKey(event: KeyboardEvent): void {
+    if (dialogs.current) {
+      return;
+    }
     if (event.code === "Space" && !(event.target instanceof HTMLInputElement)) {
       spaceHeld = event.type === "keydown";
       cursor = spaceHeld ? "grab" : "default";
@@ -211,7 +263,26 @@
       context.fillRect(drag.start[0], drag.start[1], width, height);
       context.strokeRect(drag.start[0], drag.start[1], width, height);
     }
+    drawGuides(context, profile);
     drawRulers(context, viewport);
+  }
+
+  function drawGuides(context: CanvasRenderingContext2D, profile: MachineProfile): void {
+    context.save();
+    context.strokeStyle = "#ff5fd2";
+    context.lineWidth = 1;
+    context.setLineDash([4, 4]);
+    context.beginPath();
+    if (guides.x !== null) {
+      context.moveTo(...(viewport.toScreen(guides.x, -profile.bedHeightMm) as [number, number]));
+      context.lineTo(...(viewport.toScreen(guides.x, 2 * profile.bedHeightMm) as [number, number]));
+    }
+    if (guides.y !== null) {
+      context.moveTo(...(viewport.toScreen(-profile.bedWidthMm, guides.y) as [number, number]));
+      context.lineTo(...(viewport.toScreen(2 * profile.bedWidthMm, guides.y) as [number, number]));
+    }
+    context.stroke();
+    context.restore();
   }
 
   $effect((): void => {
@@ -243,13 +314,26 @@
     onpointermove={onPointerMove}
     onpointerup={onPointerUp}
     onpointercancel={onPointerUp}
+    ondblclick={onDoubleClick}
     oncontextmenu={(event: MouseEvent): void => event.preventDefault()}
     onpointerleave={(): void => {
       viewport.cursor = null;
     }}
   ></canvas>
+  {#if project.objects.length === 0}
+    <EmptyState />
+  {/if}
   <ToolStrip />
   <ViewControls />
+  {#if menu}
+    <ContextMenu
+      x={menu[0]}
+      y={menu[1]}
+      onclose={(): void => {
+        menu = null;
+      }}
+    />
+  {/if}
 </div>
 
 <style>
@@ -258,7 +342,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: #1f2225;
+    background: var(--canvas);
   }
   canvas {
     position: absolute;

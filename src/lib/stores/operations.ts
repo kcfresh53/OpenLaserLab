@@ -7,7 +7,16 @@ type Preset = Pick<
 >;
 
 function preset(values: Preset): Operation {
-  return { ...values, lineIntervalMm: 0.1, enabled: true, imageMode: "dither", invert: false };
+  return {
+    ...values,
+    lineIntervalMm: 0.1,
+    enabled: true,
+    imageMode: "dither",
+    invert: false,
+    overscanMm: 0,
+    scanAngleDeg: 0,
+    bidirectional: true,
+  };
 }
 
 /**

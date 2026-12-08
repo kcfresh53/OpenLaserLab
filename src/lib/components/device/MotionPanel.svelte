@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "$lib/components/ui/Icon.svelte";
   import Panel from "$lib/components/ui/Panel.svelte";
   import { device } from "$lib/stores/device.svelte";
   import { machine } from "$lib/stores/machine.svelte";
@@ -17,11 +18,11 @@
 
 <Panel title="Move the head">
   <div class="pad">
-    <button class="up" {disabled} onclick={(): void => jog(0, 1)} aria-label="Jog Y+">▲</button>
-    <button class="left" {disabled} onclick={(): void => jog(-1, 0)} aria-label="Jog X-">◀</button>
-    <button class="mid" {disabled} onclick={(): Promise<void> => device.act("goToOrigin")} title="Go to origin">◎</button>
-    <button class="right" {disabled} onclick={(): void => jog(1, 0)} aria-label="Jog X+">▶</button>
-    <button class="down" {disabled} onclick={(): void => jog(0, -1)} aria-label="Jog Y-">▼</button>
+    <button class="up" {disabled} onclick={(): void => jog(0, 1)} aria-label="Jog Y+"><Icon name="up" /></button>
+    <button class="left" {disabled} onclick={(): void => jog(-1, 0)} aria-label="Jog X-"><Icon name="left" /></button>
+    <button class="mid" {disabled} onclick={(): Promise<void> => device.act("goToOrigin")} title="Go to origin" aria-label="Go to origin"><Icon name="target" /></button>
+    <button class="right" {disabled} onclick={(): void => jog(1, 0)} aria-label="Jog X+"><Icon name="right" /></button>
+    <button class="down" {disabled} onclick={(): void => jog(0, -1)} aria-label="Jog Y-"><Icon name="down" /></button>
   </div>
   <div class="row">
     {#each STEPS_MM as size (size)}

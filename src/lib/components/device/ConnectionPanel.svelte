@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Icon from "$lib/components/ui/Icon.svelte";
   import Panel from "$lib/components/ui/Panel.svelte";
   import { device } from "$lib/stores/device.svelte";
+  import { dialogs } from "$lib/stores/dialogs.svelte";
   import { machine } from "$lib/stores/machine.svelte";
   import type { MachineProfile } from "$lib/types/machine";
 
@@ -28,24 +30,64 @@
   });
 </script>
 
-<Panel title="USB connection">
-  <div class="row">
-    <select bind:value={device.portPath} disabled={device.connected} aria-label="Serial port">
-      {#each device.ports as port (port.path)}
-        <option value={port.path}>{port.path.replace("/dev/", "")} · {port.description}</option>
-      {:else}
-        <option value="">No serial ports found</option>
-      {/each}
-    </select>
-    <button onclick={(): Promise<void> => device.refreshPorts()} disabled={device.connected} title="Rescan">⟳</button>
+<Panel title="Connection">
+  <div class="row tabs">
+    <button
+      class:active={device.kind === "serial"}
+      disabled={device.connected}
+      onclick={(): void => {
+        device.kind = "serial";
+      }}>USB / Bluetooth</button
+    >
+    <button
+      class:active={device.kind === "network"}
+      disabled={device.connected}
+      onclick={(): void => {
+        device.kind = "network";
+      }}>WiFi</button
+    >
   </div>
+  {#if device.kind === "serial"}
+    <div class="row">
+      <select bind:value={device.portPath} disabled={device.connected} aria-label="Serial port">
+        {#each device.ports as port (port.path)}
+          <option value={port.path}>{port.path.replace("/dev/", "")} · {port.description}</option>
+        {:else}
+          <option value="">No serial ports found</option>
+        {/each}
+      </select>
+      <button class="icon" onclick={(): Promise<void> => device.refreshPorts()} disabled={device.connected} title="Rescan" aria-label="Rescan">
+        <Icon name="refresh" />
+      </button>
+    </div>
+  {:else}
+    <div class="row">
+      <input
+        type="text"
+        bind:value={device.host}
+        disabled={device.connected}
+        placeholder="IP address, e.g. 192.168.1.40"
+        aria-label="Engraver address"
+        spellcheck="false"
+      />
+    </div>
+  {/if}
   {#if device.connected}
     <button onclick={(): Promise<void> => device.disconnect()}>Disconnect</button>
+    {#if device.kind === "serial"}
+      <button onclick={(): void => dialogs.show({ kind: "wifi" })}>Set up WiFi…</button>
+    {/if}
   {:else}
-    <button onclick={(): Promise<void> => device.connect()} disabled={!device.portPath || device.connecting}>
+    <button
+      class="primary"
+      onclick={(): Promise<void> => device.connect()}
+      disabled={device.connecting || !(device.kind === "serial" ? device.portPath : device.host.trim())}
+    >
       {device.connecting ? "Connecting…" : "Connect"}
     </button>
-    {#if device.ports.length === 0}
+    {#if device.kind === "network"}
+      <p>To get the engraver onto your network, connect by USB once and use "Set up WiFi".</p>
+    {:else if device.ports.length === 0}
       <p>Plug in the engraver and switch it on, then rescan. It may need the WCH CH340 driver.</p>
     {/if}
   {/if}
@@ -86,9 +128,13 @@
     gap: 4px;
     margin-bottom: 8px;
   }
-  select {
+  select,
+  input {
     flex: 1;
     min-width: 0;
+  }
+  .tabs button {
+    flex: 1;
   }
   dl {
     display: grid;

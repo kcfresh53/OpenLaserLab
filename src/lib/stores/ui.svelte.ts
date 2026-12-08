@@ -6,6 +6,8 @@ class UiStore {
   tool: Tool = $state("select");
   /** Resizing keeps proportions; Shift inverts this while dragging. */
   lockAspect: boolean = $state(true);
+  /** Dragged objects line up with the bed and each other. */
+  snap: boolean = $state(true);
 }
 
 export const ui: UiStore = new UiStore();

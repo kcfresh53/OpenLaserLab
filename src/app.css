@@ -1,10 +1,12 @@
 :root {
+  --canvas: #1b1e21;
   --surface-1: #25282c;
   --surface-2: #2e3236;
   --border: #3d4247;
   --text: #e6e9ec;
   --text-muted: #9aa3ab;
   --accent: #12c9b0;
+  --on-accent: #06231f;
   --danger: #ff6b60;
   --selection: rgba(18, 201, 176, 0.18);
   color-scheme: dark;
@@ -21,26 +23,66 @@ body {
 }
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
 button,
 select,
-input[type="number"] {
+textarea,
+input[type="number"],
+input[type="text"],
+input[type="password"] {
   background: var(--surface-1);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: 6px;
   padding: 4px 8px;
+}
+textarea,
+input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 button:not(:disabled):hover {
   border-color: var(--accent);
   cursor: pointer;
 }
 button:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
 }
-input[type="checkbox"] {
+button.primary:not(:disabled),
+button.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+button.danger {
+  color: var(--danger);
+}
+button.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+}
+button.icon:not(.active) {
+  background: none;
+  border-color: transparent;
+}
+button.icon:not(:disabled):not(.active):hover {
+  background: var(--selection);
+}
+input[type="checkbox"],
+input[type="range"] {
   accent-color: var(--accent);
 }
 .field {

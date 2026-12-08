@@ -12,6 +12,7 @@
   import type { Point } from "$lib/types/geometry";
   import type { JobRequest } from "$lib/types/job";
   import type { MachineProfile } from "$lib/types/machine";
+  import PlaybackBar from "./PlaybackBar.svelte";
   import ViewControls from "./ViewControls.svelte";
 
   let container: HTMLDivElement;
@@ -78,13 +79,7 @@
     }}
   ></canvas>
   {#if ui.view === "preview" && job.preview}
-    <input
-      type="range"
-      min="0"
-      max={job.moveCount}
-      bind:value={job.shownMoves}
-      aria-label="Toolpath progress"
-    />
+    <PlaybackBar />
   {/if}
   {#if job.error || job.busy}
     <p class:error={job.error}>{job.error ?? "Generating toolpath…"}</p>
@@ -98,7 +93,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: #1f2225;
+    background: var(--canvas);
   }
   canvas {
     position: absolute;
@@ -107,14 +102,6 @@
     height: 100%;
     touch-action: none;
     cursor: grab;
-  }
-  input {
-    position: absolute;
-    left: 40px;
-    right: 150px;
-    bottom: 16px;
-    width: calc(100% - 190px);
-    accent-color: var(--accent);
   }
   p {
     position: absolute;

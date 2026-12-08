@@ -1,6 +1,7 @@
 <script lang="ts">
   import NumberField from "$lib/components/ui/NumberField.svelte";
   import Panel from "$lib/components/ui/Panel.svelte";
+  import MaterialPicker from "./MaterialPicker.svelte";
   import { machine } from "$lib/stores/machine.svelte";
   import { IMAGE_MODE_LABELS, MODE_LABELS } from "$lib/stores/operations";
   import { project } from "$lib/stores/project.svelte";
@@ -36,8 +37,9 @@
   </ul>
 </Panel>
 
-<Panel title="{project.selectedOperation.name} settings">
+<Panel id="operation-settings" title="{project.selectedOperation.name} settings">
   {@const operation: Operation = project.selectedOperation}
+  <MaterialPicker {operation} />
   <div class="field">
     <span>Mode</span>
     <output>{MODE_LABELS[operation.mode]}</output>
@@ -101,6 +103,32 @@
       value={operation.lineIntervalMm}
       onchange={(lineIntervalMm: number): void => update({ lineIntervalMm })}
     />
+    <NumberField
+      label="Scan angle"
+      unit="°"
+      min={-180}
+      max={180}
+      step={15}
+      value={operation.scanAngleDeg}
+      onchange={(scanAngleDeg: number): void => update({ scanAngleDeg })}
+    />
+    <NumberField
+      label="Overscan"
+      unit="mm"
+      min={0}
+      max={20}
+      step={0.5}
+      value={operation.overscanMm}
+      onchange={(overscanMm: number): void => update({ overscanMm })}
+    />
+    <label class="field" title="Off burns every line in the same direction, which is slower but can look cleaner">
+      <span>Both ways</span>
+      <input
+        type="checkbox"
+        checked={operation.bidirectional}
+        onchange={(): void => update({ bidirectional: !operation.bidirectional })}
+      />
+    </label>
   {/if}
 </Panel>
 

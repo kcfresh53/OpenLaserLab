@@ -1,5 +1,6 @@
 <script lang="ts">
   import { isOutsideBed } from "$lib/canvas/transforms";
+  import Icon from "$lib/components/ui/Icon.svelte";
   import Panel from "$lib/components/ui/Panel.svelte";
   import { machine } from "$lib/stores/machine.svelte";
   import { project } from "$lib/stores/project.svelte";
@@ -13,13 +14,14 @@
       {#each project.objects as object (object.id)}
         {@const outside: boolean = machine.profile !== null && isOutsideBed(object, machine.profile)}
         <li class:selected={project.selectedIds.includes(object.id)}>
-          <input
-            type="checkbox"
-            checked={object.visible}
-            aria-label="Show {object.name}"
-            title="Visible and included in the job"
-            onchange={(): void => project.updateObject(object.id, { visible: !object.visible })}
-          />
+          <button
+            class="icon"
+            title={object.visible ? "Shown and burned. Click to leave out" : "Left out of the job"}
+            aria-label="{object.visible ? 'Hide' : 'Show'} {object.name}"
+            onclick={(): void => project.updateObject(object.id, { visible: !object.visible })}
+          >
+            <Icon name={object.visible ? "eye" : "hidden"} size={14} />
+          </button>
           <span class="swatch" style:background={project.operationById(object.operationId)?.color}></span>
           <button
             class="name"
@@ -34,13 +36,17 @@
           >
             {object.name}
           </button>
-          {#if outside}<span class="warning" title="Outside the work area">⚠</span>{/if}
+          {#if outside}
+            <span class="warning" title="Outside the work area"><Icon name="warning" size={14} /></span>
+          {/if}
           <button
-            class="remove"
+            class="icon remove"
             title="Delete"
             aria-label="Delete {object.name}"
-            onclick={(): void => project.remove([object.id])}>×</button
+            onclick={(): void => project.remove([object.id])}
           >
+            <Icon name="trash" size={14} />
+          </button>
         </li>
       {/each}
     </ul>
@@ -67,8 +73,7 @@
   li.selected {
     background: var(--selection);
   }
-  .name,
-  .remove {
+  .name {
     background: none;
     border: none;
   }
@@ -82,6 +87,12 @@
   }
   .remove {
     color: var(--text-muted);
+    visibility: hidden;
+  }
+  li:hover .remove,
+  li.selected .remove,
+  .remove:focus-visible {
+    visibility: visible;
   }
   .warning {
     color: var(--danger);
