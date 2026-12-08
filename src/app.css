@@ -1,0 +1,64 @@
+:root {
+  --surface-1: #25282c;
+  --surface-2: #2e3236;
+  --border: #3d4247;
+  --text: #e6e9ec;
+  --text-muted: #9aa3ab;
+  --accent: #12c9b0;
+  --danger: #ff6b60;
+  --selection: rgba(18, 201, 176, 0.18);
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface-1);
+  user-select: none;
+  -webkit-user-select: none;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button,
+select,
+input[type="number"] {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 4px 8px;
+}
+button:not(:disabled):hover {
+  border-color: var(--accent);
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.45;
+}
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.field {
+  display: grid;
+  grid-template-columns: 84px 1fr 48px;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.field > input,
+.field > select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}

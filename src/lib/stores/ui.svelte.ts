@@ -1,0 +1,11 @@
+export type View = "prepare" | "preview" | "device";
+export type Tool = "select" | "move" | "rotate" | "scale";
+
+class UiStore {
+  view: View = $state("prepare");
+  tool: Tool = $state("select");
+  /** Resizing keeps proportions; Shift inverts this while dragging. */
+  lockAspect: boolean = $state(true);
+}
+
+export const ui: UiStore = new UiStore();
